@@ -35,7 +35,7 @@ const r1Text = (d) => `${hm(d.start)}–${d.r2.end1 ? hm(d.r2.end1) : '?'}`;
 const r2Text = (r) => `${hm(r.start)}–${r.open_end ? 'จนลูกค้าหมด' : hm(r.end)}`;
 /* Helping another shop inside ONE continuous shift: help = { shop, start, end }. Paid as one shift (hourly OT), never as two rounds. */
 const helpOf = (d) => (d && d.help && d.help.start ? d.help : null);
-const helpText = (h) => `ช่วยร้าน ${h.shop} ${hm(h.start)}–${hm(h.end)}`;
+const helpText = (h) => `ช่วยร้าน ${h.shop} ${hm(h.start)}–${h.open_end ? 'จนลูกค้าหมด' : hm(h.end)}`;
 const shiftText = (d, noHelp) => (d.off ? 'หยุด' : (d.has_shift || d.start)
   ? (r2Of(d) ? `${r1Text(d)} และ ${r2Text(d.r2)}${d.r2.shop && d.r2.shop !== d.shop ? ` ร้าน ${d.r2.shop}` : ''}`
     : `${hm(d.start)}–${d.open_end ? 'จนลูกค้าหมด' : hm(d.end)}${helpOf(d) && !noHelp ? ` · ${helpText(d.help)}` : ''}`) : 'ยังไม่จัดกะ');
@@ -1016,10 +1016,15 @@ function segments(items) {
   items.forEach((i) => {
     if (i.off) return;
     const help = !!(i.shop2 && i.help2);
-    if (i.shop_code) out.push(Object.assign({}, i, { round: 1, away: help ? { shop: i.shop2, start: i.start2, end: i.end2 } : null }));
+    /* helping "until customers are gone" never comes back: the home bar ends when they leave */
+    const stays = help && i.open_end2;
+    if (i.shop_code) {
+      out.push(Object.assign({}, i, stays ? { round: 1, end: i.start2, open_end: false, away: null, goes: i.shop2 }
+        : { round: 1, away: help ? { shop: i.shop2, start: i.start2, end: i.end2 } : null }));
+    }
     if (i.shop2) {
       out.push(Object.assign({}, i, help
-        ? { round: 1, help: true, from: i.shop_code, shop_code: i.shop2, start: i.start2, end: i.end2, open_end: false }
+        ? { round: 1, help: true, from: i.shop_code, shop_code: i.shop2, start: i.start2, end: stays ? null : i.end2, open_end: !!stays }
         : { round: 2, shop_code: i.shop2, start: i.start2, end: i.end2, open_end: i.open_end2 }));
     }
   });
@@ -1111,7 +1116,7 @@ function rosterHTML() {
     const hoursBtn = admin
       ? `<button class="tl-hours" type="button" data-act="shop-hours" data-s="${esc(s.code)}">${h ? `เปิด ${hoursText(s)}` : 'ตั้งเวลาเปิดร้าน'}</button>`
       : `<span class="tl-hours">${h ? `เปิด ${hoursText(s)}` : ''}</span>`;
-    const note = gaps.length ? `<span class="tl-note bad">${gaps[0].all ? 'ไม่มีคน' : `ว่าง ${gapText(gaps[0])}`}${gaps.length > 1 ? ` +${gaps.length - 1}` : ''}</span>` : `<span class="tl-note">${people} คน</span>`;
+    const note = gaps.length ? `<span class="tl-note bad">${gaps[0].all ? 'ไม่มีคน' : gaps[0].openEnd && gaps[0].a != null ? `ว่างตั้งแต่ ${decHm(gaps[0].a)}` : `ว่าง ${gapText(gaps[0])}`}${gaps.length > 1 ? ` +${gaps.length - 1}` : ''}</span>` : `<span class="tl-note">${people} คน</span>`;
     const openSeg = h ? `<span class="tl-open" style="left:${pctOf(h[0], lo)}%;width:${(pctOf(h[1], lo) - pctOf(h[0], lo)).toFixed(2)}%"></span>` : '';
     const gapEls = gaps.map((g) => {
       const a = g.a == null ? lo : g.a, b = g.b == null ? 24 : g.b;
@@ -1122,18 +1127,19 @@ function rosterHTML() {
       const [a, b] = span(i.start, i.end, i.open_end);
       const w = pctOf(b, lo) - pctOf(a, lo);
       const time = rosterTime(i);
-      const nm = `<b>${esc(i.name)}</b>${i.round === 2 ? '<small>รอบ 2</small>' : i.help ? '<small class="hp">ช่วย</small>' : i.away ? `<small class="hp out">ไป ${esc(i.away.shop)}</small>` : ''}`;
+      const nm = `<b>${esc(i.name)}</b>${i.round === 2 ? '<small>รอบ 2</small>' : i.help ? '<small class="hp">ช่วย</small>' : i.away || i.goes ? `<small class="hp out">ไป ${esc(i.away ? i.away.shop : i.goes)}</small>` : ''}`;
       const end = i.open_end ? OPEN_END : hm(i.end);
       const text = two ? `<span class="tl-l1">${nm}</span><span class="tl-l2">${hm(i.start)}–${end}</span>` : `${nm} ${time}`;
       const helping = i.home_shop && i.home_shop !== i.shop_code;
-      const tight = two && room(i) < 30 ? ` tight${pctOf(b, lo) > 80 ? ' rt' : ''}` : '';
+      /* "…–จนลูกค้าหมด" is long: an open-ended bar needs more room before its times fit inside */
+      const tight = two && (room(i) < 30 || (i.open_end && room(i) < 45)) ? ` tight${pctOf(b, lo) > 80 ? ' rt' : ''}` : '';
       /* the stretch spent helping another shop shows faded on the home bar */
       const away = i.away ? (() => {
         const x = (t) => (((Math.min(relHrs(t, a), b) - a) / (b - a)) * 100).toFixed(1);
         return `;--a:${x(i.away.start)}%;--b:${x(i.away.end)}%`;
       })() : '';
       const tip = `${i.name}${i.round === 2 ? ' (รอบ 2)' : ''} ${time}${i.help ? ` · ช่วยจากร้าน ${i.from}` : helping ? ` · มาจาก ${i.home_shop}` : ''}`
-        + `${i.away ? ` · ไปช่วยร้าน ${i.away.shop} ${hm(i.away.start)}–${hm(i.away.end)}` : ''}${i.note ? ` · ${i.note}` : ''}`;
+        + `${i.away ? ` · ไปช่วยร้าน ${i.away.shop} ${hm(i.away.start)}–${hm(i.away.end)}` : i.goes ? ` · ไปช่วยร้าน ${i.goes} จนลูกค้าหมด` : ''}${i.note ? ` · ${i.note}` : ''}`;
       return `<button class="tl-bar${two ? ' two' : ''}${tight}${i.open_end ? ' open' : ''}${i.guest ? ' guest' : ''}${i.help ? ' help' : ''}${i.away ? ' away' : ''}" type="button" data-act="ros-edit" data-id="${esc(i.id)}"${readOnly ? ' disabled' : ''}
         style="top:${4 + k * rowH}px;left:${pctOf(a, lo)}%;width:${w.toFixed(2)}%${away}" title="${esc(tip)}">${text}</button>`;
     }).join('');
@@ -1211,7 +1217,7 @@ function openRosterItem(item, pre) {
       <div id="ri-round2" class="form round2">
         <div class="field"><span class="lbl" id="ri-l-shop2">ร้านรอบ 2</span><div class="shopgrid" id="ri-shops2">${S.shops.map((s) => `<button type="button" data-act="ri-shop2" data-s="${esc(s.code)}">${esc(s.code)}</button>`).join('')}</div></div>
         <div class="grid2"><div class="field"><label for="ri-start2" id="ri-l-start2">เข้ารอบ 2</label><input type="time" id="ri-start2"></div><div class="field"><label for="ri-end2" id="ri-l-end2">เลิกรอบ 2</label><input type="time" id="ri-end2"></div></div>
-        <label class="check" id="ri-open2-row"><input type="checkbox" id="ri-open2"> รอบ 2 เลิกเมื่อลูกค้าหมด</label>
+        <label class="check" id="ri-open2-row"><input type="checkbox" id="ri-open2"> <span id="ri-l-open2">รอบ 2 เลิกเมื่อลูกค้าหมด</span></label>
         <p class="note" id="ri-help-note">คิดเงินเป็นกะเดียวตามเวลาเข้า–เลิกด้านบน OT ตามชั่วโมง ไม่ได้ 80 บาทแบบมา 2 รอบ</p>
       </div>
     </div>
@@ -1241,8 +1247,11 @@ function syncRosterItem() {
   $('#ri-l-shop2').textContent = e.help ? 'ไปช่วยร้าน' : 'ร้านรอบ 2';
   $('#ri-l-start2').textContent = e.help ? 'เริ่มไปช่วย' : 'เข้ารอบ 2';
   $('#ri-l-end2').textContent = e.help ? 'กลับร้านเดิม' : 'เลิกรอบ 2';
-  $('#ri-open2-row').hidden = e.help;
+  $('#ri-l-open2').textContent = e.help ? 'อยู่ช่วยจนลูกค้าหมด (ไม่กลับร้านเดิม)' : 'รอบ 2 เลิกเมื่อลูกค้าหมด';
   $('#ri-help-note').hidden = !e.help;
+  $('#ri-help-note').textContent = e.open2
+    ? 'คิดเงินเป็นกะเดียว เลิกเมื่อลูกค้าร้านที่ไปช่วยหมด OT ตามชั่วโมง ไม่ได้ 80 บาทแบบมา 2 รอบ'
+    : 'คิดเงินเป็นกะเดียวตามเวลาเข้า–เลิกด้านบน OT ตามชั่วโมง ไม่ได้ 80 บาทแบบมา 2 รอบ';
   document.querySelectorAll('#ri-shops2 button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.s === e.shop2)));
   $('#ri-start2').value = e.start2 || '';
   $('#ri-end2').value = e.open2 ? '' : (e.end2 || '');
@@ -1988,7 +1997,7 @@ const ACT = {
     const e = S.edit;
     e.note = $('#ri-note').value.trim(); e.guest = $('#ri-guest').value.trim();
     e.start = $('#ri-start').value; if (!e.open) e.end = $('#ri-end').value;
-    if (e.r2 || e.help) { e.start2 = $('#ri-start2').value; if (e.help || !e.open2) e.end2 = $('#ri-end2').value; }
+    if (e.r2 || e.help) { e.start2 = $('#ri-start2').value; if (!e.open2) e.end2 = $('#ri-end2').value; }
     if (!e.pid) return sheetErr('กรุณาเลือกชื่อพนักงาน');
     if (e.pid === '__guest' && !e.guest) return sheetErr('กรุณาพิมพ์ชื่อ');
     if (!e.off) {
@@ -2001,8 +2010,9 @@ const ACT = {
       if (e.help) {
         if (!e.shop2) return sheetErr('กรุณาเลือกร้านที่ไปช่วย');
         if (e.shop2 === e.shop) return sheetErr('ร้านที่ไปช่วยต้องไม่ใช่ร้านเดิม');
-        if (!e.start2 || !e.end2) return sheetErr('กรุณาใส่เวลาเริ่มไปช่วยและเวลากลับร้านเดิม');
-        if (!(rel(e.start2) < rel(e.end2) && rel(e.end2) <= shiftEnd)) return sheetErr(`เวลาไปช่วยต้องอยู่ในเวลากะ ${hm(e.start)}–${e.open ? OPEN_END : hm(e.end)}`);
+        if (!e.start2 || (!e.open2 && !e.end2)) return sheetErr('กรุณาใส่เวลาเริ่มไปช่วย และเวลากลับร้านเดิม หรือติ๊ก "อยู่ช่วยจนลูกค้าหมด"');
+        const inShift = rel(e.start2) < shiftEnd && (e.open2 || (rel(e.start2) < rel(e.end2) && rel(e.end2) <= shiftEnd));
+        if (!inShift) return sheetErr(`เวลาไปช่วยต้องอยู่ในเวลากะ ${hm(e.start)}–${e.open ? OPEN_END : hm(e.end)}`);
       } else if (e.r2) {
         if (e.open) return sheetErr('รอบแรกเลือก "เลิกเมื่อลูกค้าหมด" ไว้ จะมีรอบ 2 ไม่ได้');
         if (!e.shop2) return sheetErr('กรุณาเลือกร้านของรอบ 2');
@@ -2016,7 +2026,7 @@ const ACT = {
       S.roster = await api('ros_item_save', {
         date: S.roster.date, id: e.id, person_id: e.pid === '__guest' ? '' : e.pid, guest_name: e.pid === '__guest' ? e.guest : '',
         shop_code: e.off ? '' : e.shop, off: e.off, start: e.off ? '' : e.start, end: e.off || e.open ? '' : e.end, open_end: !e.off && e.open, note: e.note,
-        shop2: r2 ? e.shop2 : '', start2: r2 ? e.start2 : '', end2: r2 && (e.help || !e.open2) ? e.end2 : '', open_end2: r2 && !e.help && e.open2, help2: r2 && e.help,
+        shop2: r2 ? e.shop2 : '', start2: r2 ? e.start2 : '', end2: r2 && !e.open2 ? e.end2 : '', open_end2: r2 && e.open2, help2: r2 && e.help,
       });
       closeSheet(); paint(); toast('บันทึกแล้ว');
     } catch (err) { sheetErr(err.message); }
