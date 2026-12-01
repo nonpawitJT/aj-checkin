@@ -701,6 +701,13 @@ details.fold > summary:focus-visible{outline:3px solid var(--action);outline-off
   #app.admin .sum-cards{display:none}
   #app.admin .sum-table{display:block}
 }
+/* helping another shop mid-shift: the help bar wears a "ช่วย" tag; the home bar fades the stretch spent away */
+.tl-bar small.hp{background:#B45309}
+.tl-bar small.hp.out{background:transparent;color:#B45309;box-shadow:inset 0 0 0 1.5px #B45309}
+:root[data-theme="dark"] .tl-bar small.hp.out{color:#F6A35C;box-shadow:inset 0 0 0 1.5px #F6A35C}
+.tl-lane .tl-bar.away{--away-tint:rgba(255,255,255,.8);background-image:linear-gradient(90deg,transparent var(--a),var(--away-tint) var(--a),var(--away-tint) var(--b),transparent var(--b))}
+:root[data-theme="dark"] .tl-lane .tl-bar.away{--away-tint:rgba(0,0,0,.5)}
+#ri-help-note{margin:0}
 </style>
 </head>
 <body>

@@ -33,10 +33,15 @@ const durText = (m) => { const h = Math.floor(m / 60), r = m % 60; return h ? `$
 const r2Of = (d) => (d && d.r2 && d.r2.start ? d.r2 : null);
 const r1Text = (d) => `${hm(d.start)}–${d.r2.end1 ? hm(d.r2.end1) : '?'}`;
 const r2Text = (r) => `${hm(r.start)}–${r.open_end ? 'จนลูกค้าหมด' : hm(r.end)}`;
-const shiftText = (d) => (d.off ? 'หยุด' : (d.has_shift || d.start)
-  ? (r2Of(d) ? `${r1Text(d)} และ ${r2Text(d.r2)}${d.r2.shop && d.r2.shop !== d.shop ? ` ร้าน ${d.r2.shop}` : ''}` : `${hm(d.start)}–${d.open_end ? 'จนลูกค้าหมด' : hm(d.end)}`) : 'ยังไม่จัดกะ');
-/* the roster adds "รอบ 2: …" to the shift note; drop it where the rounds are shown on their own */
-const shiftNote = (d) => (r2Of(d) && d.note ? d.note.split(' · ').filter((x) => !x.startsWith('รอบ 2:')).join(' · ') : d.note);
+/* Helping another shop inside ONE continuous shift: help = { shop, start, end }. Paid as one shift (hourly OT), never as two rounds. */
+const helpOf = (d) => (d && d.help && d.help.start ? d.help : null);
+const helpText = (h) => `ช่วยร้าน ${h.shop} ${hm(h.start)}–${hm(h.end)}`;
+const shiftText = (d, noHelp) => (d.off ? 'หยุด' : (d.has_shift || d.start)
+  ? (r2Of(d) ? `${r1Text(d)} และ ${r2Text(d.r2)}${d.r2.shop && d.r2.shop !== d.shop ? ` ร้าน ${d.r2.shop}` : ''}`
+    : `${hm(d.start)}–${d.open_end ? 'จนลูกค้าหมด' : hm(d.end)}${helpOf(d) && !noHelp ? ` · ${helpText(d.help)}` : ''}`) : 'ยังไม่จัดกะ');
+/* the roster adds "รอบ 2: …" / "ช่วยร้าน …" to the shift note; drop it where the shift text already shows it */
+const shiftNote = (d) => (d.note && (r2Of(d) || helpOf(d))
+  ? d.note.split(' · ').filter((x) => !(r2Of(d) && x.startsWith('รอบ 2:')) && !(helpOf(d) && x.startsWith('ช่วยร้าน '))).join(' · ') : d.note);
 /* Each round on its own line; round 2's shop is named when it differs */
 const roundsHTML = (d, cls) => `<span class="rounds${cls ? ` ${cls}` : ''}"><span class="rnd"><span class="rnd-k">รอบ 1</span><span class="num">${r1Text(d)}</span></span>
   <span class="rnd"><span class="rnd-k">รอบ 2</span><span class="num">${r2Text(d.r2)}</span>${d.r2.shop && d.r2.shop !== d.shop ? `<span class="rnd-shop">ร้าน ${esc(d.r2.shop)}</span>` : ''}</span></span>`;
@@ -662,7 +667,8 @@ VIEWS.st_shifts = {
       hero = `<section class="next-shift" aria-label="กะถัดไป"><div class="ns-main">
           <span class="ns-k">${next.date === r.today ? 'กะวันนี้' : `กะถัดไป${word ? ` · ${word}` : ''}`}</span>
           <span class="ns-d">${DOW_FULL[nd.getDay()]} ${nd.getDate()} ${MONTHS_S[nd.getMonth()]}</span>
-          ${r2Of(next) ? roundsHTML(next, 'big') : `<span class="ns-t num">${shiftText(next)}</span>`}
+          ${r2Of(next) ? roundsHTML(next, 'big') : `<span class="ns-t num">${shiftText(next, true)}</span>`}
+          ${helpOf(next) ? `<span class="help-shop">${shopGate(next.help.shop)}${esc(helpText(next.help))}</span>` : ''}
           ${next.pending ? '<span class="tag warn">มีแก้ไข รออนุมัติ</span>' : ''}</div>
         ${shop ? `<div class="gate-big"><span class="gk">ร้าน</span><span class="gv">${esc(shop)}</span></div>` : ''}</section>`;
     }
@@ -672,9 +678,10 @@ VIEWS.st_shifts = {
       if (d.off) main = '<span class="chip plain">วันหยุด</span>';
       else if (!d.has_shift && d.pending) main = '<span class="chip warn">ตารางรอหัวหน้าอนุมัติ</span>';
       else if (!d.has_shift) main = '<span class="t-muted">ยังไม่จัดกะ</span>';
-      else main = r2Of(d) ? roundsHTML(d) : `<span class="num dd-shift">${shiftText(d)}</span>`;
+      else main = r2Of(d) ? roundsHTML(d) : `<span class="num dd-shift">${shiftText(d, true)}</span>`;
       const extra = [
         d.shop && d.shop !== me.shop_code ? `<span class="help-shop">${shopGate(d.shop)}ไปช่วยร้าน ${esc(d.shop)}</span>` : '',
+        helpOf(d) ? `<span class="help-shop">${shopGate(d.help.shop)}${esc(helpText(d.help))}</span>` : '',
         d.has_shift && d.pending ? '<span class="tag warn">มีแก้ไข รออนุมัติ</span>' : '',
         d.leave ? '<span class="chip ok">ลา</span>' : d.leave_pending ? '<span class="chip warn">ขอลา รออนุมัติ</span>' : '',
       ].filter(Boolean).join('');
@@ -977,7 +984,7 @@ const hoursText = (s) => (s && s.open ? `${hm(s.open)} – ${s.close ? hm(s.clos
 function shopGaps(code, list) {
   const s = shopOf(code), h = shopHours(s);
   if (!h) return list.length ? [] : [{ a: null, b: null, all: true }];
-  const iv = list.map((i) => span(i.start, i.end, i.open_end)).sort((x, y) => x[0] - y[0]);
+  const iv = [].concat(...list.map(covers)).sort((x, y) => x[0] - y[0]);
   const out = [];
   let cur = h[0];
   iv.forEach(([a, b]) => { if (a - cur >= 0.25) out.push({ a: cur, b: Math.min(a, h[1]) }); cur = Math.max(cur, b); });
@@ -1002,15 +1009,28 @@ function axisHTML(lo, cls, step, short) {
   if (ticks[ticks.length - 1] !== 24) ticks.push(24);
   return `<div class="${cls}" aria-hidden="true">${ticks.map((h, i) => `<span style="left:${pctOf(h, lo)}%"${i === 0 ? ' class="first"' : h === 24 ? ' class="last"' : ''}>${short ? h : `${h}:00`}</span>`).join('')}</div>`;
 }
-/* each working round becomes one segment (a person can work a second round in another shop / later) */
+/* each working round becomes one segment (a person can work a second round in another shop / later).
+   Helping another shop mid-shift (help2) gives a "help" segment in that shop, and the home segment an "away" stretch. */
 function segments(items) {
   const out = [];
   items.forEach((i) => {
     if (i.off) return;
-    if (i.shop_code) out.push(Object.assign({}, i, { round: 1 }));
-    if (i.shop2) out.push(Object.assign({}, i, { round: 2, shop_code: i.shop2, start: i.start2, end: i.end2, open_end: i.open_end2 }));
+    const help = !!(i.shop2 && i.help2);
+    if (i.shop_code) out.push(Object.assign({}, i, { round: 1, away: help ? { shop: i.shop2, start: i.start2, end: i.end2 } : null }));
+    if (i.shop2) {
+      out.push(Object.assign({}, i, help
+        ? { round: 1, help: true, from: i.shop_code, shop_code: i.shop2, start: i.start2, end: i.end2, open_end: false }
+        : { round: 2, shop_code: i.shop2, start: i.start2, end: i.end2, open_end: i.open_end2 }));
+    }
   });
   return out;
+}
+/* hour ranges a segment keeps its shop covered: an "away" stretch leaves a hole (in hours from the axis, past 24 for after midnight) */
+const relHrs = (t, a) => { const h = hrs(t); return h < a ? h + 24 : h; };
+function covers(i) {
+  const [a, b] = span(i.start, i.end, i.open_end);
+  if (!i.away) return [[a, b]];
+  return [[a, relHrs(i.away.start, a)], [relHrs(i.away.end, a), b]].filter(([x, y]) => y > x);
 }
 const byStart = (a, b) => (a.start || '').localeCompare(b.start || '') || String(a.name).localeCompare(String(b.name), 'th');
 function gridLines(lo) {
@@ -1102,13 +1122,20 @@ function rosterHTML() {
       const [a, b] = span(i.start, i.end, i.open_end);
       const w = pctOf(b, lo) - pctOf(a, lo);
       const time = rosterTime(i);
-      const nm = `<b>${esc(i.name)}</b>${i.round === 2 ? '<small>รอบ 2</small>' : ''}`;
+      const nm = `<b>${esc(i.name)}</b>${i.round === 2 ? '<small>รอบ 2</small>' : i.help ? '<small class="hp">ช่วย</small>' : i.away ? `<small class="hp out">ไป ${esc(i.away.shop)}</small>` : ''}`;
       const end = i.open_end ? OPEN_END : hm(i.end);
       const text = two ? `<span class="tl-l1">${nm}</span><span class="tl-l2">${hm(i.start)}–${end}</span>` : `${nm} ${time}`;
       const helping = i.home_shop && i.home_shop !== i.shop_code;
       const tight = two && room(i) < 30 ? ` tight${pctOf(b, lo) > 80 ? ' rt' : ''}` : '';
-      return `<button class="tl-bar${two ? ' two' : ''}${tight}${i.open_end ? ' open' : ''}${i.guest ? ' guest' : ''}" type="button" data-act="ros-edit" data-id="${esc(i.id)}"${readOnly ? ' disabled' : ''}
-        style="top:${4 + k * rowH}px;left:${pctOf(a, lo)}%;width:${w.toFixed(2)}%" title="${esc(`${i.name}${i.round === 2 ? ' (รอบ 2)' : ''} ${time}${helping ? ` · มาจาก ${i.home_shop}` : ''}${i.note ? ` · ${i.note}` : ''}`)}">${text}</button>`;
+      /* the stretch spent helping another shop shows faded on the home bar */
+      const away = i.away ? (() => {
+        const x = (t) => (((Math.min(relHrs(t, a), b) - a) / (b - a)) * 100).toFixed(1);
+        return `;--a:${x(i.away.start)}%;--b:${x(i.away.end)}%`;
+      })() : '';
+      const tip = `${i.name}${i.round === 2 ? ' (รอบ 2)' : ''} ${time}${i.help ? ` · ช่วยจากร้าน ${i.from}` : helping ? ` · มาจาก ${i.home_shop}` : ''}`
+        + `${i.away ? ` · ไปช่วยร้าน ${i.away.shop} ${hm(i.away.start)}–${hm(i.away.end)}` : ''}${i.note ? ` · ${i.note}` : ''}`;
+      return `<button class="tl-bar${two ? ' two' : ''}${tight}${i.open_end ? ' open' : ''}${i.guest ? ' guest' : ''}${i.help ? ' help' : ''}${i.away ? ' away' : ''}" type="button" data-act="ros-edit" data-id="${esc(i.id)}"${readOnly ? ' disabled' : ''}
+        style="top:${4 + k * rowH}px;left:${pctOf(a, lo)}%;width:${w.toFixed(2)}%${away}" title="${esc(tip)}">${text}</button>`;
     }).join('');
     return `<div class="tl-shop"${si ? '' : ' style="border-top:0"'}>
       <div class="tl-head">${shopGate(s.code)}${hoursBtn}${note}${readOnly ? '' : `<button class="tl-add" type="button" data-act="ros-add" data-shop="${esc(s.code)}" aria-label="เพิ่มคนในร้าน ${esc(s.code)}">+ เพิ่ม</button>`}</div>
@@ -1161,8 +1188,8 @@ function openRosterItem(item, pre) {
   pre = pre || {};
   const e = item
     ? { id: item.id, pid: item.person_id || '__guest', guest: item.guest ? item.name : '', shop: item.shop_code || item.home_shop || '', off: !!item.off, start: item.start || '', end: item.end || '', open: !!item.open_end, note: item.note || '',
-        r2: !!item.shop2, shop2: item.shop2 || '', start2: item.start2 || '', end2: item.end2 || '', open2: !!item.open_end2 }
-    : { id: '', pid: pre.pid || '', guest: '', shop: pre.shop || '', off: !!pre.off, start: pre.start || '', end: pre.end || '', open: !!pre.open, note: '', r2: false, shop2: '', start2: '', end2: '', open2: false };
+        r2: !!item.shop2 && !item.help2, help: !!item.shop2 && !!item.help2, shop2: item.shop2 || '', start2: item.start2 || '', end2: item.end2 || '', open2: !!item.open_end2 }
+    : { id: '', pid: pre.pid || '', guest: '', shop: pre.shop || '', off: !!pre.off, start: pre.start || '', end: pre.end || '', open: !!pre.open, note: '', r2: false, help: false, shop2: '', start2: '', end2: '', open2: false };
   e.presets = rosterPresets();
   if (!item && !e.off && !e.start && e.presets.length) Object.assign(e, { start: e.presets[0].start, end: e.presets[0].end || '', open: e.presets[0].open_end });
   S.edit = e;
@@ -1180,10 +1207,12 @@ function openRosterItem(item, pre) {
       <div class="grid2"><div class="field"><label for="ri-start">เวลาเข้า</label><input type="time" id="ri-start"></div><div class="field"><label for="ri-end">เวลาเลิก</label><input type="time" id="ri-end"></div></div>
       <label class="check"><input type="checkbox" id="ri-open"> เลิกเมื่อลูกค้าหมด (ไม่ระบุเวลาเลิก)</label>
       <label class="check r2-toggle"><input type="checkbox" id="ri-r2"> ทำ 2 รอบในวันนี้ (เช่น ไปต่ออีกร้านตอนเย็น)</label>
+      <label class="check"><input type="checkbox" id="ri-help"> ไปช่วยร้านอื่นระหว่างกะ (ไม่นับมา 2 รอบ)</label>
       <div id="ri-round2" class="form round2">
-        <div class="field"><span class="lbl">ร้านรอบ 2</span><div class="shopgrid" id="ri-shops2">${S.shops.map((s) => `<button type="button" data-act="ri-shop2" data-s="${esc(s.code)}">${esc(s.code)}</button>`).join('')}</div></div>
-        <div class="grid2"><div class="field"><label for="ri-start2">เข้ารอบ 2</label><input type="time" id="ri-start2"></div><div class="field"><label for="ri-end2">เลิกรอบ 2</label><input type="time" id="ri-end2"></div></div>
-        <label class="check"><input type="checkbox" id="ri-open2"> รอบ 2 เลิกเมื่อลูกค้าหมด</label>
+        <div class="field"><span class="lbl" id="ri-l-shop2">ร้านรอบ 2</span><div class="shopgrid" id="ri-shops2">${S.shops.map((s) => `<button type="button" data-act="ri-shop2" data-s="${esc(s.code)}">${esc(s.code)}</button>`).join('')}</div></div>
+        <div class="grid2"><div class="field"><label for="ri-start2" id="ri-l-start2">เข้ารอบ 2</label><input type="time" id="ri-start2"></div><div class="field"><label for="ri-end2" id="ri-l-end2">เลิกรอบ 2</label><input type="time" id="ri-end2"></div></div>
+        <label class="check" id="ri-open2-row"><input type="checkbox" id="ri-open2"> รอบ 2 เลิกเมื่อลูกค้าหมด</label>
+        <p class="note" id="ri-help-note">คิดเงินเป็นกะเดียวตามเวลาเข้า–เลิกด้านบน OT ตามชั่วโมง ไม่ได้ 80 บาทแบบมา 2 รอบ</p>
       </div>
     </div>
     <div class="field"><label for="ri-note">หมายเหตุ (ไม่ใส่ก็ได้)</label><input type="text" id="ri-note" maxlength="60" value="${esc(e.note)}" placeholder="เช่น ไฟลท์ดีเลย์"></div>
@@ -1207,7 +1236,13 @@ function syncRosterItem() {
   $('#ri-end').value = e.open ? '' : (e.end || '');
   $('#ri-open').checked = e.open;
   $('#ri-r2').checked = e.r2;
-  $('#ri-round2').hidden = !e.r2;
+  $('#ri-help').checked = e.help;
+  $('#ri-round2').hidden = !e.r2 && !e.help;
+  $('#ri-l-shop2').textContent = e.help ? 'ไปช่วยร้าน' : 'ร้านรอบ 2';
+  $('#ri-l-start2').textContent = e.help ? 'เริ่มไปช่วย' : 'เข้ารอบ 2';
+  $('#ri-l-end2').textContent = e.help ? 'กลับร้านเดิม' : 'เลิกรอบ 2';
+  $('#ri-open2-row').hidden = e.help;
+  $('#ri-help-note').hidden = !e.help;
   document.querySelectorAll('#ri-shops2 button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.s === e.shop2)));
   $('#ri-start2').value = e.start2 || '';
   $('#ri-end2').value = e.open2 ? '' : (e.end2 || '');
@@ -1953,26 +1988,35 @@ const ACT = {
     const e = S.edit;
     e.note = $('#ri-note').value.trim(); e.guest = $('#ri-guest').value.trim();
     e.start = $('#ri-start').value; if (!e.open) e.end = $('#ri-end').value;
-    if (e.r2) { e.start2 = $('#ri-start2').value; if (!e.open2) e.end2 = $('#ri-end2').value; }
+    if (e.r2 || e.help) { e.start2 = $('#ri-start2').value; if (e.help || !e.open2) e.end2 = $('#ri-end2').value; }
     if (!e.pid) return sheetErr('กรุณาเลือกชื่อพนักงาน');
     if (e.pid === '__guest' && !e.guest) return sheetErr('กรุณาพิมพ์ชื่อ');
     if (!e.off) {
       if (!e.shop) return sheetErr('กรุณาเลือกร้าน');
       if (!e.start) return sheetErr('กรุณาใส่เวลาเข้า');
       if (!e.open && !e.end) return sheetErr('กรุณาใส่เวลาเลิก หรือติ๊ก "เลิกเมื่อลูกค้าหมด"');
-      if (e.r2) {
+      /* minutes from the shift start, wrapping past midnight */
+      const rel = (t) => ((hrs(t) - hrs(e.start)) * 60 + 1440) % 1440;
+      const shiftEnd = e.open ? 1440 : (rel(e.end) || 1440);
+      if (e.help) {
+        if (!e.shop2) return sheetErr('กรุณาเลือกร้านที่ไปช่วย');
+        if (e.shop2 === e.shop) return sheetErr('ร้านที่ไปช่วยต้องไม่ใช่ร้านเดิม');
+        if (!e.start2 || !e.end2) return sheetErr('กรุณาใส่เวลาเริ่มไปช่วยและเวลากลับร้านเดิม');
+        if (!(rel(e.start2) < rel(e.end2) && rel(e.end2) <= shiftEnd)) return sheetErr(`เวลาไปช่วยต้องอยู่ในเวลากะ ${hm(e.start)}–${e.open ? OPEN_END : hm(e.end)}`);
+      } else if (e.r2) {
         if (e.open) return sheetErr('รอบแรกเลือก "เลิกเมื่อลูกค้าหมด" ไว้ จะมีรอบ 2 ไม่ได้');
         if (!e.shop2) return sheetErr('กรุณาเลือกร้านของรอบ 2');
         if (!e.start2) return sheetErr('กรุณาใส่เวลาเข้าของรอบ 2');
         if (!e.open2 && !e.end2) return sheetErr('กรุณาใส่เวลาเลิกของรอบ 2 หรือติ๊ก "รอบ 2 เลิกเมื่อลูกค้าหมด"');
+        if (rel(e.start2) < shiftEnd) return sheetErr('รอบ 2 ต้องเริ่มหลังรอบ 1 เลิก ถ้าไปช่วยร้านอื่นแล้วกลับมาทำต่อ ให้ติ๊ก "ไปช่วยร้านอื่นระหว่างกะ" แทน');
       }
     }
-    const r2 = !e.off && e.r2;
+    const r2 = !e.off && (e.r2 || e.help);
     try {
       S.roster = await api('ros_item_save', {
         date: S.roster.date, id: e.id, person_id: e.pid === '__guest' ? '' : e.pid, guest_name: e.pid === '__guest' ? e.guest : '',
         shop_code: e.off ? '' : e.shop, off: e.off, start: e.off ? '' : e.start, end: e.off || e.open ? '' : e.end, open_end: !e.off && e.open, note: e.note,
-        shop2: r2 ? e.shop2 : '', start2: r2 ? e.start2 : '', end2: r2 && !e.open2 ? e.end2 : '', open_end2: r2 && e.open2,
+        shop2: r2 ? e.shop2 : '', start2: r2 ? e.start2 : '', end2: r2 && (e.help || !e.open2) ? e.end2 : '', open_end2: r2 && !e.help && e.open2, help2: r2 && e.help,
       });
       closeSheet(); paint(); toast('บันทึกแล้ว');
     } catch (err) { sheetErr(err.message); }
@@ -2197,7 +2241,14 @@ document.addEventListener('change', (ev) => {
   else if (id === 'ri-r2' && S.edit) {
     const e = S.edit;
     e.r2 = ev.target.checked;
+    if (e.r2) e.help = false;
     if (e.r2 && !e.start2) e.start2 = e.open ? '' : (e.end || '');
+    syncRosterItem();
+  }
+  else if (id === 'ri-help' && S.edit) {
+    const e = S.edit;
+    e.help = ev.target.checked;
+    if (e.help) { e.r2 = false; e.open2 = false; }
     syncRosterItem();
   }
   else if (id === 'ri-start2' && S.edit) { S.edit.start2 = v; syncRosterItem(); }
