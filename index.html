@@ -391,6 +391,13 @@ button.tl-hours{color:var(--action);text-decoration:underline;text-underline-off
 .tl-gap:disabled{cursor:default}
 .tl-bar{appearance:none;position:absolute;height:28px;border-radius:7px;background:#DDEEFB;border:1.5px solid #3F8BC6;padding:0 7px;display:flex;align-items:center;gap:4px;font-size:.84rem;color:#0B1B2E;overflow:hidden;white-space:nowrap;text-align:left;cursor:pointer;font-variant-numeric:tabular-nums}
 .tl-bar b{font-weight:700}
+.tl-bar.two{height:40px;flex-direction:column;align-items:flex-start;justify-content:center;gap:0;padding:0 4px 0 5px;line-height:1.2}
+.tl-bar.two .tl-l1{display:flex;align-items:center;gap:2px;max-width:100%}
+.tl-bar.two .tl-l2{font-size:.76rem;font-weight:600;letter-spacing:-.02em}
+/* a short shift: let its times run past the bar's end (each bar has its own row, so nothing is covered) */
+.tl-bar.two.tight{overflow:visible}
+.tl-bar.two.tight.rt{align-items:flex-end}
+.tl-bar.two.tight .tl-l1,.tl-bar.two.tight .tl-l2{max-width:none}
 .tl-bar small{font-size:.72rem;font-weight:700;color:#fff;background:#3F8BC6;border-radius:4px;padding:0 4px;margin-left:2px}
 .r2-toggle{border-top:1px dashed var(--line);padding-top:6px}
 .round2{padding:10px 12px;border-radius:12px;background:var(--surface-2)}

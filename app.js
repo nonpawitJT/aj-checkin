@@ -192,7 +192,7 @@ function route() {
    the date always; the number when a new set of features goes live (2.5 → 2.6, a big change → 3.0).
    History (last commit of each): 1.0 825f2b6 · 1.1 27229e1 · 1.2 1903b49 · 1.3 64f808d · 2.0 b726fcd ·
    2.1 90a19dd · 2.2 25e46cb · 2.3 56a117c · 2.4 e99b266 · 2.5 9d18821 + this version line. */
-const APP_VERSION = '2.5', APP_UPDATED = '18 พ.ย. 2569';
+const APP_VERSION = '2.5', APP_UPDATED = '1 ธ.ค. 2569';
 const versionLine = () => `<p class="app-ver"><span>A&amp;J เช็คอิน เวอร์ชัน <b>${APP_VERSION}</b></span> · <span>อัปเดตล่าสุด ${APP_UPDATED}</span></p>`;
 const themeSwitch = () => `<div class="size-switch theme-switch" role="group" aria-label="สีหน้าจอ"><button type="button" data-act="theme" data-v="light" aria-pressed="${theme !== 'dark'}" aria-label="หน้าจอสว่าง" title="สว่าง">${svg('sun', 20)}</button><button type="button" data-act="theme" data-v="dark" aria-pressed="${theme === 'dark'}" aria-label="หน้าจอมืด" title="มืด">${svg('moon', 20)}</button></div>`;
 const sizeSwitch = () => `<div class="size-switch" role="group" aria-label="ขนาดตัวอักษร"><button type="button" data-act="size" data-s="md" aria-pressed="${size !== 'lg'}">ก</button><button type="button" class="lg" data-act="size" data-s="lg" aria-pressed="${size === 'lg'}">ก+</button></div>`;
@@ -997,6 +997,8 @@ const pctOf = (h, lo) => +(((h - lo) / (24 - lo)) * 100).toFixed(2);
 function axisHTML(lo, cls, step, short) {
   const ticks = [];
   for (let h = lo; h <= 24; h += step || 3) ticks.push(h);
+  /* a tick too close to the 24:00 end label would print on top of it (23:00 + 24:00) */
+  if (ticks.length > 1 && 24 - ticks[ticks.length - 1] < (step || 3) * 0.67) ticks.pop();
   if (ticks[ticks.length - 1] !== 24) ticks.push(24);
   return `<div class="${cls}" aria-hidden="true">${ticks.map((h, i) => `<span style="left:${pctOf(h, lo)}%"${i === 0 ? ' class="first"' : h === 24 ? ' class="last"' : ''}>${short ? h : `${h}:00`}</span>`).join('')}</div>`;
 }
@@ -1082,10 +1084,14 @@ function rosterHTML() {
     gaps.forEach((g) => allGaps.push({ code: s.code, g }));
     const h = shopHours(s);
     const lanes = Math.max(1, list.length);
+    const people = new Set(list.map((i) => i.person_id || i.id)).size; /* two rounds = still one person */
+    /* a bar too short for "name start – end" on one line gets two lines: name, then start–end */
+    const room = (i) => { const [a, b] = span(i.start, i.end, i.open_end); const w = pctOf(b, lo) - pctOf(a, lo); return wide ? w * 3 : w; };
+    const two = list.some((i) => room(i) < 40), rowH = two ? 46 : 34;
     const hoursBtn = admin
       ? `<button class="tl-hours" type="button" data-act="shop-hours" data-s="${esc(s.code)}">${h ? `เปิด ${hoursText(s)}` : 'ตั้งเวลาเปิดร้าน'}</button>`
       : `<span class="tl-hours">${h ? `เปิด ${hoursText(s)}` : ''}</span>`;
-    const note = gaps.length ? `<span class="tl-note bad">${gaps[0].all ? 'ไม่มีคน' : `ว่าง ${gapText(gaps[0])}`}${gaps.length > 1 ? ` +${gaps.length - 1}` : ''}</span>` : `<span class="tl-note">${list.length} คน</span>`;
+    const note = gaps.length ? `<span class="tl-note bad">${gaps[0].all ? 'ไม่มีคน' : `ว่าง ${gapText(gaps[0])}`}${gaps.length > 1 ? ` +${gaps.length - 1}` : ''}</span>` : `<span class="tl-note">${people} คน</span>`;
     const openSeg = h ? `<span class="tl-open" style="left:${pctOf(h[0], lo)}%;width:${(pctOf(h[1], lo) - pctOf(h[0], lo)).toFixed(2)}%"></span>` : '';
     const gapEls = gaps.map((g) => {
       const a = g.a == null ? lo : g.a, b = g.b == null ? 24 : g.b;
@@ -1094,17 +1100,19 @@ function rosterHTML() {
     }).join('');
     const bars = list.map((i, k) => {
       const [a, b] = span(i.start, i.end, i.open_end);
-      const w = pctOf(b, lo) - pctOf(a, lo), room = wide ? w * 3 : w;
+      const w = pctOf(b, lo) - pctOf(a, lo);
       const time = rosterTime(i);
       const nm = `<b>${esc(i.name)}</b>${i.round === 2 ? '<small>รอบ 2</small>' : ''}`;
-      const text = room >= 40 ? `${nm} ${time}` : room >= 22 ? `${nm} ${hm(i.start)}${i.open_end ? ' →' : ''}` : nm;
+      const end = i.open_end ? OPEN_END : hm(i.end);
+      const text = two ? `<span class="tl-l1">${nm}</span><span class="tl-l2">${hm(i.start)}–${end}</span>` : `${nm} ${time}`;
       const helping = i.home_shop && i.home_shop !== i.shop_code;
-      return `<button class="tl-bar${i.open_end ? ' open' : ''}${i.guest ? ' guest' : ''}" type="button" data-act="ros-edit" data-id="${esc(i.id)}"${readOnly ? ' disabled' : ''}
-        style="top:${4 + k * 34}px;left:${pctOf(a, lo)}%;width:${w.toFixed(2)}%" title="${esc(`${i.name}${i.round === 2 ? ' (รอบ 2)' : ''} ${time}${helping ? ` · มาจาก ${i.home_shop}` : ''}${i.note ? ` · ${i.note}` : ''}`)}">${text}</button>`;
+      const tight = two && room(i) < 30 ? ` tight${pctOf(b, lo) > 80 ? ' rt' : ''}` : '';
+      return `<button class="tl-bar${two ? ' two' : ''}${tight}${i.open_end ? ' open' : ''}${i.guest ? ' guest' : ''}" type="button" data-act="ros-edit" data-id="${esc(i.id)}"${readOnly ? ' disabled' : ''}
+        style="top:${4 + k * rowH}px;left:${pctOf(a, lo)}%;width:${w.toFixed(2)}%" title="${esc(`${i.name}${i.round === 2 ? ' (รอบ 2)' : ''} ${time}${helping ? ` · มาจาก ${i.home_shop}` : ''}${i.note ? ` · ${i.note}` : ''}`)}">${text}</button>`;
     }).join('');
     return `<div class="tl-shop"${si ? '' : ' style="border-top:0"'}>
       <div class="tl-head">${shopGate(s.code)}${hoursBtn}${note}${readOnly ? '' : `<button class="tl-add" type="button" data-act="ros-add" data-shop="${esc(s.code)}" aria-label="เพิ่มคนในร้าน ${esc(s.code)}">+ เพิ่ม</button>`}</div>
-      <div class="tl-lane${h ? ' timed' : ''}" style="height:${lanes * 34 + 6}px">${gridLines(lo)}${openSeg}${gapEls}${bars}</div></div>`;
+      <div class="tl-lane${h ? ' timed' : ''}" style="height:${lanes * rowH + 6}px">${gridLines(lo)}${openSeg}${gapEls}${bars}</div></div>`;
   }).join('');
 
   const off = items.filter((i) => i.off);
