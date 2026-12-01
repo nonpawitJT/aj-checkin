@@ -708,6 +708,12 @@ details.fold > summary:focus-visible{outline:3px solid var(--action);outline-off
 .tl-lane .tl-bar.away{--away-tint:rgba(255,255,255,.8);background-image:linear-gradient(90deg,transparent var(--a),var(--away-tint) var(--a),var(--away-tint) var(--b),transparent var(--b))}
 :root[data-theme="dark"] .tl-lane .tl-bar.away{--away-tint:rgba(0,0,0,.5)}
 #ri-help-note{margin:0}
+/* the day's announcement / flights, on the staff pages */
+.ann{display:flex;gap:10px;align-items:flex-start;background:var(--warn-bg);border-radius:12px;padding:10px 12px;color:var(--ink);line-height:1.5}
+.ann svg{flex:none;color:var(--warn);margin-top:3px}
+.ann b{display:block;color:var(--warn);font-size:.92rem}
+.ann p{margin:0;white-space:pre-line;overflow-wrap:anywhere}
+.pass-ann{margin:0 16px 12px}
 </style>
 </head>
 <body>

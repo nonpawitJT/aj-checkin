@@ -35,6 +35,8 @@ const r1Text = (d) => `${hm(d.start)}–${d.r2.end1 ? hm(d.r2.end1) : '?'}`;
 const r2Text = (r) => `${hm(r.start)}–${r.open_end ? 'จนลูกค้าหมด' : hm(r.end)}`;
 /* Helping another shop inside ONE continuous shift: help = { shop, start, end }. Paid as one shift (hourly OT), never as two rounds. */
 const helpOf = (d) => (d && d.help && d.help.start ? d.help : null);
+/* the day's announcement / flights that heads write on the roster (shown to staff once that day's roster is approved) */
+const annHTML = (t) => (t ? `<div class="ann">${svg('flag', 20)}<div><b>ประกาศ / ไฟลท์</b><p>${esc(t)}</p></div></div>` : '');
 const helpText = (h) => `ช่วยร้าน ${h.shop} ${hm(h.start)}–${h.open_end ? 'จนลูกค้าหมด' : hm(h.end)}`;
 const shiftText = (d, noHelp) => (d.off ? 'หยุด' : (d.has_shift || d.start)
   ? (r2Of(d) ? `${r1Text(d)} และ ${r2Text(d.r2)}${d.r2.shop && d.r2.shop !== d.shop ? ` ร้าน ${d.r2.shop}` : ''}`
@@ -636,7 +638,8 @@ VIEWS.st_today = {
     else action = '<button class="btn-primary" type="button" disabled>ลงเวลาครบแล้ว</button>';
     const rel = S.todayData && S.todayData.release;
     const hint = rel && d.in && !d.out ? `<span class="t-ok">ร้านกลับก่อนได้แล้ว ถ่ายรูปออกงานได้เลย</span>` : todayHint(d);
-    const note = (rel ? `<div class="pass-note release"><span class="tag ok">กลับก่อนได้</span> ร้าน ${esc(rel.shop)} กลับได้ตั้งแต่ ${esc(rel.from)} น.${rel.note ? ` · ${esc(rel.note)}` : ''} ไม่นับว่าออกก่อนเวลา</div>` : '')
+    const ann = S.todayData && S.todayData.ros_notes;
+    const note = (ann ? `<div class="pass-ann">${annHTML(ann)}</div>` : '') + (rel ? `<div class="pass-note release"><span class="tag ok">กลับก่อนได้</span> ร้าน ${esc(rel.shop)} กลับได้ตั้งแต่ ${esc(rel.from)} น.${rel.note ? ` · ${esc(rel.note)}` : ''} ไม่นับว่าออกก่อนเวลา</div>` : '')
       + (d.shop && d.shop !== p.shop_code ? `<div class="pass-note"><span class="tag">ไปช่วยร้าน ${esc(d.shop)}</span> วันนี้ลงเวลาที่ร้าน ${esc(d.shop)}</div>` : '')
       + (d.leave && !d.in ? '<div class="pass-note release"><span class="tag ok">วันลา</span> วันนี้เป็นวันลาที่หัวหน้าอนุมัติแล้ว</div>' : '')
       + (shiftNote(d) ? `<div class="pass-note"><span class="tag">หมายเหตุกะ</span> ${esc(shiftNote(d))}</div>`
@@ -670,7 +673,7 @@ VIEWS.st_shifts = {
           ${r2Of(next) ? roundsHTML(next, 'big') : `<span class="ns-t num">${shiftText(next, true)}</span>`}
           ${helpOf(next) ? `<span class="help-shop">${shopGate(next.help.shop)}${esc(helpText(next.help))}</span>` : ''}
           ${next.pending ? '<span class="tag warn">มีแก้ไข รออนุมัติ</span>' : ''}</div>
-        ${shop ? `<div class="gate-big"><span class="gk">ร้าน</span><span class="gv">${esc(shop)}</span></div>` : ''}</section>`;
+        ${shop ? `<div class="gate-big"><span class="gk">ร้าน</span><span class="gv">${esc(shop)}</span></div>` : ''}</section>${annHTML(next.ros_notes)}`;
     }
     const rows = days.map((d) => {
       const dd = parseD(d.date), today = d.date === r.today;
