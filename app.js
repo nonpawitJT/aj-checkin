@@ -36,7 +36,7 @@ const r2Text = (r) => `${hm(r.start)}–${r.open_end ? 'จนลูกค้า
 /* Helping another shop inside ONE continuous shift: help = { shop, start, end }. Paid as one shift (hourly OT), never as two rounds. */
 const helpOf = (d) => (d && d.help && d.help.start ? d.help : null);
 /* the day's announcement / flights that heads write on the roster (shown to staff once that day's roster is approved) */
-const annHTML = (t) => (t ? `<div class="ann">${svg('flag', 20)}<div><b>ประกาศ / ไฟลท์</b><p>${esc(t)}</p></div></div>` : '');
+const annHTML = (t, title) => (t && t.trim() ? `<div class="ann">${svg('flag', 20)}<div><b>${title || 'ประกาศ / ไฟลท์'}</b><p>${esc(t.trim())}</p></div></div>` : '');
 const helpText = (h) => `ช่วยร้าน ${h.shop} ${hm(h.start)}–${h.open_end ? 'จนลูกค้าหมด' : hm(h.end)}`;
 const shiftText = (d, noHelp) => (d.off ? 'หยุด' : (d.has_shift || d.start)
   ? (r2Of(d) ? `${r1Text(d)} และ ${r2Text(d.r2)}${d.r2.shop && d.r2.shop !== d.shop ? ` ร้าน ${d.r2.shop}` : ''}`
@@ -714,6 +714,7 @@ VIEWS.st_today = {
       ${note}<div class="perf" aria-hidden="true"></div>
       <div class="slots${two ? ' four' : ''}">${two ? `${slot('in', d, 1)}${slot('out', d, 1)}${slot('in', d, 2)}${slot('out', d, 2)}` : `${slot('in', d)}${slot('out', d)}`}</div>
       <div class="pass-action">${action}${hint ? `<p class="hint">${hint}</p>` : ''}</div></article>
+      ${['done', 'noin2', 'absent', 'leave', 'off', 'no_shift'].includes(d.state) ? `<button class="todo next-link" type="button" data-act="tab" data-t="shifts">${icCircle('cal')}<span class="todo-t"><b>ดูกะถัดไปและประกาศ</b><span class="todo-s">อยู่ที่หน้ากะของฉัน</span></span><span class="todo-go" aria-hidden="true">›</span></button>` : ''}
       <p class="note center" style="margin-top:12px">ระบบใช้เวลาตอนกดยืนยัน ไม่ใช่เวลาในมือถือ</p>`;
   },
 };
@@ -724,7 +725,8 @@ VIEWS.st_shifts = {
   },
   render() {
     const r = S.myShifts, days = r.days || [], me = S.me;
-    const next = days.find((d) => d.date >= r.today && d.has_shift && !d.off);
+    /* today's shift stays on top until the day is finished (checked out, missed, on leave); then the next shift and its announcement move up */
+    const next = days.find((d) => d.date >= r.today && d.has_shift && !d.off && !(d.date === r.today && d.over));
     let hero = '';
     if (next) {
       const nd = parseD(next.date), word = dayWord(next.date, r.today), shop = next.shop || me.shop_code;
@@ -749,9 +751,11 @@ VIEWS.st_shifts = {
         d.has_shift && d.pending ? '<span class="tag warn">มีแก้ไข รออนุมัติ</span>' : '',
         d.leave ? '<span class="chip ok">ลา</span>' : d.leave_pending ? '<span class="chip warn">ขอลา รออนุมัติ</span>' : '',
       ].filter(Boolean).join('');
+      /* the approved roster's announcement shows on every working day that isn't already the big card above (e.g. tomorrow's, the evening before) */
+      const ann = d.has_shift && !d.off && d !== next && !(today && d.over) ? annHTML(d.ros_notes) : '';
       return `<li class="dday${today ? ' today' : ''}${d.off ? ' off' : ''}"><span class="dblock"><b>${dd.getDate()}</b><span>${DOW[dd.getDay()]}.</span></span>
         <div class="dd-main"><div class="dd-top">${main}${today ? '<span class="tag today">วันนี้</span>' : ''}</div>
-          ${extra ? `<div class="dd-chips">${extra}</div>` : ''}${shiftNote(d) ? `<span class="x">${esc(shiftNote(d))}</span>` : ''}</div></li>`;
+          ${extra ? `<div class="dd-chips">${extra}</div>` : ''}${shiftNote(d) ? `<span class="x">${esc(shiftNote(d))}</span>` : ''}${ann}</div></li>`;
     }).join('');
     return `<div class="stack"><div><h1 class="view-title">กะของฉัน</h1><p class="note">14 วันข้างหน้า · ถ้ากะเปลี่ยนตามไฟลท์ จะเห็นที่นี่ทันที</p></div>
       ${hero}<ol class="panel list">${rows}</ol>
