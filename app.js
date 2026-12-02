@@ -198,8 +198,8 @@ function route() {
 /* Version shown to heads only, at the foot of every back-office page. Bump on every deploy to main:
    the date always; the number when a new set of features goes live (2.5 → 2.6, a big change → 3.0).
    History (last commit of each): 1.0 825f2b6 · 1.1 27229e1 · 1.2 1903b49 · 1.3 64f808d · 2.0 b726fcd ·
-   2.1 90a19dd · 2.2 25e46cb · 2.3 56a117c · 2.4 e99b266 · 2.5 84068e9 · 2.6 ไปช่วยร้านอื่นระหว่างกะ (1 ธ.ค. 2569). */
-const APP_VERSION = '2.6', APP_UPDATED = '1 ธ.ค. 2569';
+   2.1 90a19dd · 2.2 25e46cb · 2.3 56a117c · 2.4 e99b266 · 2.5 84068e9 · 2.6 3bc5e05 · 2.7 มา 2 รอบ ถ่ายรูป 4 ครั้ง (2 ธ.ค. 2569). */
+const APP_VERSION = '2.7', APP_UPDATED = '2 ธ.ค. 2569';
 const versionLine = () => `<p class="app-ver"><span>A&amp;J เช็คอิน เวอร์ชัน <b>${APP_VERSION}</b></span> · <span>อัปเดตล่าสุด ${APP_UPDATED}</span></p>`;
 const themeSwitch = () => `<div class="size-switch theme-switch" role="group" aria-label="สีหน้าจอ"><button type="button" data-act="theme" data-v="light" aria-pressed="${theme !== 'dark'}" aria-label="หน้าจอสว่าง" title="สว่าง">${svg('sun', 20)}</button><button type="button" data-act="theme" data-v="dark" aria-pressed="${theme === 'dark'}" aria-label="หน้าจอมืด" title="มืด">${svg('moon', 20)}</button></div>`;
 const sizeSwitch = () => `<div class="size-switch" role="group" aria-label="ขนาดตัวอักษร"><button type="button" data-act="size" data-s="md" aria-pressed="${size !== 'lg'}">ก</button><button type="button" class="lg" data-act="size" data-s="lg" aria-pressed="${size === 'lg'}">ก+</button></div>`;
@@ -292,10 +292,30 @@ function todoRow(o) {
     : `<div class="todo ${o.cls || ''}">${inner}</div>`;
 }
 const plain = (html) => String(html || '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+/* Two-round days are punched per round: in/out is round 1, p2.in/p2.out round 2 (the day's late/early are both rounds together) */
+const p2Of = (d) => (d && d.p2 ? d.p2 : null);
+const lastOut = (d) => (p2Of(d) && d.p2.out) || d.out;
+const lateOf = (d, round) => (round === 2 ? d.p2.late : round === 1 ? d.late - d.p2.late : d.late);
+const earlyOf = (d, round) => (round === 2 ? d.p2.early : round === 1 ? d.early - d.p2.early : d.early);
+/* "เข้า 5:37 · ออก 11:43 · เข้ารอบ 2 16:02 · ออก 23:00" */
+function punchTimes(d, num) {
+  const n = (t) => (num ? `<span class="num">${hm(t)}</span>` : hm(t));
+  const two = p2Of(d), out = [];
+  if (d.in) out.push(`เข้า${two ? 'รอบ 1' : ''} ${n(d.in)}`);
+  if (d.out) out.push(`ออก ${n(d.out)}`);
+  if (two && two.in) out.push(`เข้ารอบ 2 ${n(two.in)}`);
+  if (two && two.out) out.push(`ออก ${n(two.out)}`);
+  return out.join(' · ');
+}
 function stateChip(d) {
   switch (d.state) {
-    case 'done': return `<span class="chip done">ออกงาน ${hm(d.out)}</span>`;
-    case 'in': return d.late ? `<span class="chip ${d.late_ok ? 'ok' : 'warn'}">สาย ${d.late} นาที${d.late_ok ? ' (อนุญาต)' : ''} · เข้า ${hm(d.in)}</span>` : `<span class="chip ok">เข้างานแล้ว ${hm(d.in)}</span>`;
+    case 'done': return `<span class="chip done">ออกงาน ${hm(lastOut(d))}</span>`;
+    case 'in': {
+      const r2 = p2Of(d) && d.p2.in, lt = r2 ? d.p2.late : p2Of(d) ? lateOf(d, 1) : d.late, t = r2 ? d.p2.in : d.in, w = r2 ? 'เข้ารอบ 2' : 'เข้า';
+      return lt ? `<span class="chip ${d.late_ok ? 'ok' : 'warn'}">สาย ${lt} นาที${d.late_ok ? ' (อนุญาต)' : ''} · ${w} ${hm(t)}</span>` : `<span class="chip ok">${r2 ? 'เข้ารอบ 2 แล้ว' : 'เข้างานแล้ว'} ${hm(t)}</span>`;
+    }
+    case 'break': return `<span class="chip">ออกรอบ 1 แล้ว · รอเข้ารอบ 2 ${hm(d.p2.start)}</span>`;
+    case 'noin2': return '<span class="chip bad">ไม่ได้เข้ารอบ 2</span>';
     case 'noout': return '<span class="chip bad">ไม่ได้ลงเวลาออก</span>';
     case 'off': return '<span class="chip">วันหยุด</span>';
     case 'leave': return '<span class="chip ok">ลา (อนุมัติแล้ว)</span>';
@@ -314,18 +334,21 @@ function dayNotes(d, lean) {
   if (d.early) out.push(d.early_ok ? `<span class="t-ok">ออกก่อน ${d.early} นาที · อนุญาตแล้ว${okNote(d.early_ok_note)}</span>` : `<span class="t-warn">ออกก่อน ${d.early} นาที</span>`);
   if (d.state === 'noout') out.push('<span class="t-bad">ไม่ได้ลงเวลาออก</span>');
   if (d.state === 'absent') out.push('<span class="t-bad">ไม่ได้เข้างาน</span>');
+  if (d.state === 'noin2') out.push('<span class="t-bad">ไม่ได้เข้ารอบ 2</span>');
   if (d.leave) out.push('<span class="t-ok">ลา (อนุมัติแล้ว)</span>');
   if (d.ot && !lean) out.push(`<span class="t-ok">OT ${d.ot} ครั้ง · ${baht(d.ot_baht)}</span>`);
   if (d.round2 && !lean) out.push(`<span class="t-ok">มา 2 รอบ +${baht(d.round2_baht)}</span>`);
   if (d.forgot) out.push(`<span class="t-muted">ลืมเช็คเอาท์${/แอดมิน/.test(d.out_note || '') ? ' · แอดมินกด' : ''} (ไม่คิด OT)</span>`);
   if (d.ot_waived) out.push('<span class="t-muted">หัวหน้าไม่นับ OT วันนี้</span>');
-  [['in_note', 'เข้างาน'], ['out_note', 'ออกงาน']].forEach(([k, w]) => {
-    const n = k === 'out_note' && d.forgot ? '' : d[k];
+  const two = p2Of(d);
+  [[d, 'in_note', 'เข้างาน'], [d, 'out_note', two ? 'ออกรอบ 1' : 'ออกงาน'], [two, 'in_note', 'เข้ารอบ 2'], [two, 'out_note', 'ออกรอบ 2']].forEach(([src, k, w]) => {
+    if (!src) return;
+    const n = k === 'out_note' && d.forgot && /ลืมเช็คเอาท์/.test(src[k] || '') ? '' : src[k];
     if (n) out.push(NOT_LIVE.test(n) ? `<span class="t-bad">รูป${w}ไม่ได้ถ่ายผ่านกล้องในแอป</span>` : `<span class="t-muted">${w}: ${esc(n)}</span>`);
   });
   return out.join(' · ');
 }
-const photoFlag = (d) => (NOT_LIVE.test(d.in_note || '') || NOT_LIVE.test(d.out_note || '') ? '<span class="tag warn">รูปไม่ได้ถ่ายในแอป</span>' : '');
+const photoFlag = (d) => ([d.in_note, d.out_note].concat(p2Of(d) ? [d.p2.in_note, d.p2.out_note] : []).some((n) => NOT_LIVE.test(n || '')) ? '<span class="tag warn">รูปไม่ได้ถ่ายในแอป</span>' : '');
 function excuseBtn(p, date, d, k) {
   const mins = k === 'late' ? d.late : d.early, ok = k === 'late' ? d.late_ok : d.early_ok, word = k === 'late' ? 'สาย' : 'ออกก่อน';
   if (!mins) return '';
@@ -596,23 +619,50 @@ function renderInactive() {
 
 /* ---------------------------------------------------------------- staff views */
 function clockText() { const t = thaiParts(serverNow()); return `${t.h}:${pad(t.m)}`; }
-function slot(kind, d) {
-  const t = d[kind], photo = d[kind + '_photo'], label = kind === 'in' ? 'เข้างาน' : 'ออกงาน';
+/* round: undefined = an ordinary day; 1 / 2 = that round of a two-round day */
+function slot(kind, d, round) {
+  const src = round === 2 ? d.p2 : d;
+  const t = src[kind], photo = src[kind + '_photo'], label = (kind === 'in' ? 'เข้างาน' : 'ออกงาน') + (round ? ` รอบ ${round}` : '');
+  const late = lateOf(d, round), early = earlyOf(d, round), last = round !== 1;
   if (!t) return `<div class="slot"><div class="shot ph">${svg('cam', 34)}</div><div><span class="k">${label}</span><span class="slot-v num">—</span></div></div>`;
   const img = photo
     ? `<button class="shot" type="button" data-act="view-photo" data-src="${esc(photo)}" data-cap="${label} ${hm(t)} น."><img src="${esc(photo)}" alt="รูป${label}"></button>`
     : '<div class="shot ph">ไม่มีรูป</div>';
   const timed = d.has_shift && !d.off;
   const sub = kind === 'in'
-    ? (d.late ? (d.late_ok ? `<span class="t-ok">สาย ${d.late} นาที (อนุญาต)</span>` : `<span class="t-warn">สาย ${d.late} นาที</span>`) : timed ? '<span class="t-ok">ตรงเวลา</span>' : '')
-    : [d.forgot ? '<span class="t-muted">ลืมเช็คเอาท์</span>' : d.early ? (d.early_ok ? `<span class="t-ok">ออกก่อน ${d.early} นาที (อนุญาต)</span>` : `<span class="t-warn">ออกก่อน ${d.early} นาที</span>`) : timed ? 'ครบกะ' : '',
-       d.ot ? `<span class="t-ok">OT ${d.ot} ครั้ง · ${baht(d.ot_baht)}</span>` : '',
-       d.round2 ? `<span class="t-ok">มา 2 รอบ +${baht(d.round2_baht)}</span>` : ''].filter(Boolean).join('<br>');
+    ? (late ? (d.late_ok ? `<span class="t-ok">สาย ${late} นาที (อนุญาต)</span>` : `<span class="t-warn">สาย ${late} นาที</span>`) : timed ? '<span class="t-ok">ตรงเวลา</span>' : '')
+    : [d.forgot && /ลืมเช็คเอาท์/.test(src.out_note || '') ? '<span class="t-muted">ลืมเช็คเอาท์</span>' : early ? (d.early_ok ? `<span class="t-ok">ออกก่อน ${early} นาที (อนุญาต)</span>` : `<span class="t-warn">ออกก่อน ${early} นาที</span>`) : timed ? (round === 1 ? 'ครบรอบ 1' : 'ครบกะ') : '',
+       last && d.ot ? `<span class="t-ok">OT ${d.ot} ครั้ง · ${baht(d.ot_baht)}</span>` : '',
+       last && d.round2 ? `<span class="t-ok">มา 2 รอบ +${baht(d.round2_baht)}</span>` : ''].filter(Boolean).join('<br>');
   return `<div class="slot">${img}<div><span class="k">${label}</span><span class="slot-v num">${hm(t)}</span>${sub ? `<br><span>${sub}</span>` : ''}</div></div>`;
+}
+/* round 1 of a two-round day is over (so a first check-in now is for round 2) */
+function r1Over(d) {
+  const two = p2Of(d); if (!two || !two.end1) return false;
+  const now = thaiParts(serverNow()), n = now.h * 60 + now.m;
+  let end = toMin(two.end1); if (end <= toMin(d.start)) end += 1440;
+  return n >= end;
 }
 function todayHint(d) {
   if (!d.has_shift || d.off || !d.start) return '';
   const now = thaiParts(serverNow()), n = now.h * 60 + now.m;
+  const two = p2Of(d);
+  if (two && !two.in && (d.out || (!d.in && r1Over(d)))) {
+    const diff = n - toMin(two.start);
+    return diff > 0 ? `<span class="t-warn">เลยเวลาเข้ารอบ 2 มา ${durText(diff)}</span>` : diff === 0 ? 'ถึงเวลาเข้ารอบ 2 พอดี' : `อีก ${durText(-diff)} ถึงเวลาเข้ารอบ 2 (${hm(two.start)} น.)`;
+  }
+  if (two && d.in && !d.out && !two.in) {
+    let end = toMin(two.end1); if (end <= toMin(d.start)) end += 1440;
+    const left = end - n;
+    return left > 0 ? `อีก ${durText(left)} ถึงเวลาเลิกรอบ 1` : 'ถึงเวลาเลิกรอบ 1 แล้ว ถ่ายรูปออกรอบ 1 ก่อนกลับ';
+  }
+  if (two && two.in) {
+    if (two.out) return '';
+    if (d.open_end || !d.end) return 'ปิดร้านเมื่อลูกค้าหมด แล้วถ่ายรูปออกงานรอบ 2';
+    let end = toMin(d.end); if (end <= toMin(two.start)) end += 1440;
+    const left = end - n;
+    return left > 0 ? `อีก ${durText(left)} ถึงเวลาปิดร้าน` : 'ถึงเวลาปิดร้านแล้ว';
+  }
   if (!d.in) {
     const diff = n - toMin(d.start);
     return diff > 0 ? `<span class="t-warn">เลยเวลาเข้ากะมา ${durText(diff)}</span>` : diff === 0 ? 'ถึงเวลาเข้ากะพอดี' : `อีก ${durText(-diff)} ถึงเวลาเข้ากะ`;
@@ -633,11 +683,22 @@ VIEWS.st_today = {
     const shiftV = d.off ? 'วันหยุด' : d.has_shift ? (r2Of(d) ? roundsHTML(d) : `<span class="num">${shiftText(d)}</span>`) : 'ยังไม่มีกะ';
     const dayShop = d.shop || p.shop_code;
     let action;
-    if (!d.in) action = `<button class="btn-primary" type="button" data-act="punch" data-kind="in">${svg('cam', 26)}ถ่ายรูปเข้างาน</button>`;
+    const two = p2Of(d);
+    const inBtn = (w) => `<button class="btn-primary" type="button" data-act="punch" data-kind="in" data-word="เข้างาน${w}">${svg('cam', 26)}ถ่ายรูปเข้างาน${w}</button>`;
+    const outBtn = (w, label) => `<button class="btn-primary" type="button" data-act="punch" data-kind="out" data-word="ออกงาน${w}">${svg('cam', 26)}${label}</button>`;
+    if (two) {
+      if (!d.in && !two.in) action = inBtn(r1Over(d) ? 'รอบ 2' : 'รอบ 1');
+      else if (two.in && !two.out) action = outBtn('รอบ 2', 'ถ่ายรูปปิดร้าน / ออกงานรอบ 2') + '<p class="note center">ตอนปิดร้าน ถ่ายให้เห็นตัวเองกับหน้าร้าน</p>';
+      else if (two.in) action = '<button class="btn-primary" type="button" disabled>ลงเวลาครบ 2 รอบแล้ว</button>';
+      else if (!d.out) action = outBtn('รอบ 1', 'ถ่ายรูปออกงานรอบ 1 (กลับบ้าน)') + '<p class="note center">วันนี้มา 2 รอบ ออกรอบ 1 แล้ว ตอนกลับมาให้ถ่ายรูปเข้างานรอบ 2</p>';
+      else action = inBtn('รอบ 2');
+    }
+    else if (!d.in) action = `<button class="btn-primary" type="button" data-act="punch" data-kind="in">${svg('cam', 26)}ถ่ายรูปเข้างาน</button>`;
     else if (!d.out) action = `<button class="btn-primary" type="button" data-act="punch" data-kind="out">${svg('cam', 26)}ถ่ายรูปปิดร้าน / ออกงาน</button><p class="note center">ตอนปิดร้าน ถ่ายให้เห็นตัวเองกับหน้าร้าน</p>`;
     else action = '<button class="btn-primary" type="button" disabled>ลงเวลาครบแล้ว</button>';
     const rel = S.todayData && S.todayData.release;
-    const hint = rel && d.in && !d.out ? `<span class="t-ok">ร้านกลับก่อนได้แล้ว ถ่ายรูปออกงานได้เลย</span>` : todayHint(d);
+    const working = two ? (two.in && !two.out) : (d.in && !d.out);
+    const hint = rel && working ? `<span class="t-ok">ร้านกลับก่อนได้แล้ว ถ่ายรูปออกงานได้เลย</span>` : todayHint(d);
     const ann = S.todayData && S.todayData.ros_notes;
     const note = (ann ? `<div class="pass-ann">${annHTML(ann)}</div>` : '') + (rel ? `<div class="pass-note release"><span class="tag ok">กลับก่อนได้</span> ร้าน ${esc(rel.shop)} กลับได้ตั้งแต่ ${esc(rel.from)} น.${rel.note ? ` · ${esc(rel.note)}` : ''} ไม่นับว่าออกก่อนเวลา</div>` : '')
       + (d.shop && d.shop !== p.shop_code ? `<div class="pass-note"><span class="tag">ไปช่วยร้าน ${esc(d.shop)}</span> วันนี้ลงเวลาที่ร้าน ${esc(d.shop)}</div>` : '')
@@ -651,7 +712,7 @@ VIEWS.st_today = {
       <div class="pass-info"><div><span class="k">กะวันนี้</span><span class="v">${shiftV}</span></div>
         <div><span class="k">สถานะ</span>${stateChip(d) || '<span class="chip">—</span>'}</div></div>
       ${note}<div class="perf" aria-hidden="true"></div>
-      <div class="slots">${slot('in', d)}${slot('out', d)}</div>
+      <div class="slots${two ? ' four' : ''}">${two ? `${slot('in', d, 1)}${slot('out', d, 1)}${slot('in', d, 2)}${slot('out', d, 2)}` : `${slot('in', d)}${slot('out', d)}`}</div>
       <div class="pass-action">${action}${hint ? `<p class="hint">${hint}</p>` : ''}</div></article>
       <p class="note center" style="margin-top:12px">ระบบใช้เวลาตอนกดยืนยัน ไม่ใช่เวลาในมือถือ</p>`;
   },
@@ -819,9 +880,9 @@ VIEWS.st_history = {
     const rows = (r.days || []).slice().reverse().map((d) => {
       const dd = parseD(d.date), today = d.date === r.today;
       const shift = d.off ? '<span class="chip plain">วันหยุด</span>' : d.has_shift && r2Of(d) ? roundsHTML(d) : `<span class="num dd-shift">${d.has_shift ? shiftText(d) : 'ไม่มีกะ'}</span>`;
-      const times = d.in ? `เข้า <span class="num">${hm(d.in)}</span>${d.out ? ` · ออก <span class="num">${hm(d.out)}</span>` : today ? ' · ยังไม่ออก' : ''}` : '';
+      const times = d.in || (p2Of(d) && d.p2.in) ? `${punchTimes(d, true)}${!lastOut(d) || (p2Of(d) && d.p2.in && !d.p2.out) ? (today ? ' · ยังไม่ออก' : '') : ''}` : '';
       const chips = [
-        today && d.in && !d.out ? '<span class="chip ok">กำลังทำงาน</span>' : '',
+        today && (p2Of(d) ? d.p2.in && !d.p2.out : d.in && !d.out) || (today && p2Of(d) && d.in && !d.out && !d.p2.in) ? '<span class="chip ok">กำลังทำงาน</span>' : today && d.state === 'break' ? '<span class="chip">พักระหว่างรอบ</span>' : '',
         d.late ? (d.late_ok ? `<span class="chip ok">สาย ${d.late} นาที · อนุญาตแล้ว</span>` : `<span class="chip-late">${svg('clock', 18)}สาย ${d.late} นาที</span>`) : '',
         d.ot ? `<span class="chip ok coin-chip"><span class="coin sm" aria-hidden="true">฿</span>OT ${d.ot} ครั้ง +${baht(d.ot_baht)}</span>` : '',
         d.round2 ? `<span class="chip ok coin-chip"><span class="coin sm" aria-hidden="true">฿</span>มา 2 รอบ +${baht(d.round2_baht)}</span>` : '',
@@ -853,7 +914,7 @@ VIEWS.adm_board = {
       const d = p.day || {};
       if (d.state === 'in') c.in++;
       if (d.late) c.late++;
-      if (d.state === 'missing' || d.state === 'absent') c.miss++;
+      if (d.state === 'missing' || d.state === 'absent' || d.state === 'noin2') c.miss++;
       if (d.state === 'done' || d.state === 'noout') c.done++;
       if (d.off) c.off++;
       if (d.has_shift && !d.off) c.plan++;
@@ -894,7 +955,7 @@ VIEWS.adm_board = {
       const working = list.filter((p) => p.day && p.day.has_shift && !p.day.off).length;
       const rows = list.map((p) => {
         const d = p.day || {};
-        const times = [d.in ? `เข้า ${hm(d.in)}` : '', d.out ? `ออก ${hm(d.out)}` : ''].filter(Boolean).join(' · ');
+        const times = punchTimes(d);
         return `<li><button class="item" type="button" data-act="board-person" data-id="${esc(p.id)}">${avatar(p)}<span class="item-main">
           <span class="item-line"><span class="item-name">${esc(p.nickname)}</span><span class="num">${shiftText(d)}</span>${p.home_shop && p.home_shop !== p.shop_code ? `<span class="tag">มาจาก ${esc(p.home_shop)}</span>` : ''}</span>
           <span class="item-line">${stateChip(d)}${photoFlag(d)}${d.ot ? `<span class="tag ok">OT ${d.ot}</span>` : ''}${d.round2 ? '<span class="tag ok">2 รอบ</span>' : ''}${d.forgot ? '<span class="tag">ลืมเช็คเอาท์</span>' : ''}${d.ot_waived ? '<span class="tag">ไม่นับ OT</span>' : ''}${times && d.state !== 'done' ? `<span class="item-sub num">${times}</span>` : d.state === 'done' ? `<span class="item-sub num">เข้า ${hm(d.in)}</span>` : ''}</span>
@@ -936,18 +997,24 @@ function openBoardPerson(id) {
   const p = (S.board.people || []).find((x) => x.id === id);
   if (!p) return;
   const d = p.day || {}, date = S.board.date;
-  const fig = (k, label) => (d[k + '_photo'] ? `<figure><button class="shot" type="button" data-act="view-photo" data-src="${esc(d[k + '_photo'])}" data-cap="${label} ${hm(d[k])} น."><img src="${esc(d[k + '_photo'])}" alt="รูป${label}"></button><figcaption>${label} ${hm(d[k])} น.</figcaption></figure>`
-    : `<figure><div class="shot ph">${d[k] ? 'ไม่มีรูป' : 'ยังไม่ลงเวลา'}</div><figcaption>${label}${d[k] ? ` ${hm(d[k])} น.` : ''}</figcaption></figure>`);
+  const two = p2Of(d);
+  const fig = (k, label, src = d) => (src[k + '_photo'] ? `<figure><button class="shot" type="button" data-act="view-photo" data-src="${esc(src[k + '_photo'])}" data-cap="${label} ${hm(src[k])} น."><img src="${esc(src[k + '_photo'])}" alt="รูป${label}"></button><figcaption>${label} ${hm(src[k])} น.</figcaption></figure>`
+    : `<figure><div class="shot ph">${src[k] ? 'ไม่มีรูป' : 'ยังไม่ลงเวลา'}</div><figcaption>${label}${src[k] ? ` ${hm(src[k])} น.` : ''}</figcaption></figure>`);
   sheet(`<h3>${esc(p.nickname)} · ร้าน ${esc(p.shop_code)}</h3><p class="note">${dLong(date)} · กะ ${shiftText(d)}</p>
-    <div class="photos2">${fig('in', 'เข้างาน')}${fig('out', 'ออกงาน')}</div>
+    ${two ? `<div class="photos2">${fig('in', 'เข้ารอบ 1')}${fig('out', 'ออกรอบ 1')}</div><div class="photos2">${fig('in', 'เข้ารอบ 2', two)}${fig('out', 'ออกรอบ 2', two)}</div>`
+      : `<div class="photos2">${fig('in', 'เข้างาน')}${fig('out', 'ออกงาน')}</div>`}
     ${dayNotes(d) ? `<p>${dayNotes(d)}</p>` : ''}
     ${d.late || d.early ? `<div class="row-btns">${excuseBtn(p, date, d, 'late')}${excuseBtn(p, date, d, 'early')}</div>` : ''}
-    ${d.in ? `<div class="row-btns">${d.forgot ? '' : `<button class="btn" type="button" data-act="forgot-out" data-id="${esc(p.id)}" data-date="${date}" data-confirm="แตะอีกครั้ง: ปิดที่เวลาเลิกกะ ไม่คิด OT">ลืมเช็คเอาท์</button>`}
+    ${d.in || (two && two.in) ? `<div class="row-btns">${d.forgot ? '' : `<button class="btn" type="button" data-act="forgot-out" data-id="${esc(p.id)}" data-date="${date}" data-confirm="แตะอีกครั้ง: ปิดที่เวลาเลิกกะ ไม่คิด OT">ลืมเช็คเอาท์</button>`}
       ${d.ot_waived ? `<button class="btn ok" type="button" data-act="ot-waive" data-on="0" data-id="${esc(p.id)}" data-date="${date}">นับ OT ตามปกติ</button>`
         : d.ot || d.round2 ? `<button class="btn" type="button" data-act="ot-waive" data-on="1" data-id="${esc(p.id)}" data-date="${date}" data-confirm="แตะอีกครั้งเพื่อไม่นับ OT">ไม่นับ OT วันนี้</button>` : ''}</div>
       <p class="note">${d.forgot ? 'ปิดวันแบบลืมเช็คเอาท์แล้ว ถ้าจะใส่เวลาออกจริง กด "แก้เวลาออก"' : 'ลืมเช็คเอาท์ = ปิดวันที่เวลาเลิกกะ ไม่คิด OT ไม่นับออกก่อน'}</p>` : ''}
-    <div class="row-btns"><button class="btn" type="button" data-act="punch-edit" data-id="${esc(p.id)}" data-kind="in">แก้เวลาเข้า</button>
-      <button class="btn" type="button" data-act="punch-edit" data-id="${esc(p.id)}" data-kind="out">แก้เวลาออก</button></div>
+    ${two ? `<div class="row-btns"><button class="btn" type="button" data-act="punch-edit" data-id="${esc(p.id)}" data-kind="in">แก้เวลาเข้ารอบ 1</button>
+      <button class="btn" type="button" data-act="punch-edit" data-id="${esc(p.id)}" data-kind="out">แก้เวลาออกรอบ 1</button></div>
+    <div class="row-btns"><button class="btn" type="button" data-act="punch-edit" data-id="${esc(p.id)}" data-kind="in2">แก้เวลาเข้ารอบ 2</button>
+      <button class="btn" type="button" data-act="punch-edit" data-id="${esc(p.id)}" data-kind="out2">แก้เวลาออกรอบ 2</button></div>`
+      : `<div class="row-btns"><button class="btn" type="button" data-act="punch-edit" data-id="${esc(p.id)}" data-kind="in">แก้เวลาเข้า</button>
+      <button class="btn" type="button" data-act="punch-edit" data-id="${esc(p.id)}" data-kind="out">แก้เวลาออก</button></div>`}
     <div class="row-btns"><button class="btn" type="button" data-act="ros-open" data-d="${date}">ตารางเวรวันนี้</button>
       <button class="btn" type="button" data-act="person-open" data-id="${esc(p.id)}" data-back="board">ดูประวัติ</button></div>
     <button class="btn solid wide" type="button" data-act="notice-new" data-pid="${esc(p.id)}" data-date="${date}">บันทึกความผิด</button>
@@ -955,14 +1022,15 @@ function openBoardPerson(id) {
 }
 function openPunchEdit(id, kind) {
   const p = (S.board.people || []).find((x) => x.id === id), d = (p && p.day) || {}, date = S.board.date;
-  const label = kind === 'in' ? 'เวลาเข้างาน' : 'เวลาออกงาน';
-  const cur = d[kind] || (kind === 'in' ? d.start : d.end) || '';
+  const r2 = kind === 'in2' || kind === 'out2', two = p2Of(d) || {}, k = r2 ? kind.slice(0, -1) : kind, src = r2 ? two : d;
+  const label = (k === 'in' ? 'เวลาเข้างาน' : 'เวลาออกงาน') + (r2 ? 'รอบ 2' : p2Of(d) ? 'รอบ 1' : '');
+  const cur = src[k] || (r2 ? (k === 'in' ? two.start : d.end) : k === 'in' ? d.start : p2Of(d) ? two.end1 : d.end) || '';
   S.edit = { id, kind, date };
   sheet(`<h3>แก้${label}</h3><p class="note">${esc(p.nickname)} · ${dLong(date)}</p>
     <div class="field"><label for="pf-time">${label}</label><input type="time" id="pf-time" value="${esc(String(cur).slice(0, 5))}"></div>
     <p class="note">ใช้ตอนพนักงานลืมลงเวลา หรือมือถือมีปัญหา ระบบจะจดว่าหัวหน้าเป็นคนแก้</p>
     <p class="err" id="sheet-err" role="alert"></p>
-    <div class="sheet-actions">${d[kind] ? '<button class="btn danger" type="button" data-act="punch-clear" data-confirm="แตะอีกครั้งเพื่อลบ">ลบเวลานี้</button>' : ''}<span class="spacer"></span>
+    <div class="sheet-actions">${src[k] ? '<button class="btn danger" type="button" data-act="punch-clear" data-confirm="แตะอีกครั้งเพื่อลบ">ลบเวลานี้</button>' : ''}<span class="spacer"></span>
       <button class="btn" type="button" data-act="close">ยกเลิก</button><button class="btn solid" type="button" data-act="punch-save">บันทึก</button></div>`);
 }
 
@@ -1851,9 +1919,9 @@ const ACT = {
   }),
 
   punch: async (el) => {
-    const kind = el.dataset.kind, word = kind === 'in' ? 'เข้างาน' : 'ออกงาน';
+    const kind = el.dataset.kind, word = el.dataset.word || (kind === 'in' ? 'เข้างาน' : 'ออกงาน');
     if (!modal.hidden) closeSheet();
-    const shot = await openCamera(kind === 'in' ? 'ถ่ายรูปเข้างาน' : 'ถ่ายรูปปิดร้าน / ออกงาน', { hint: 'ให้เห็นหน้าคุณและหน้าร้าน' });
+    const shot = await openCamera(el.dataset.word ? `ถ่ายรูป${word}` : kind === 'in' ? 'ถ่ายรูปเข้างาน' : 'ถ่ายรูปปิดร้าน / ออกงาน', { hint: 'ให้เห็นหน้าคุณและหน้าร้าน' });
     if (!shot) return;
     {
       sheet('<p class="loading">กำลังเตรียมรูป…</p>');
@@ -1896,7 +1964,10 @@ const ACT = {
       const r = await api('punch', { kind: q.kind, photo: q.photo, src: 'live' });
       S.todayData = r; closeSheet(); paint();
       const d = r.day || {};
-      toast(q.kind === 'in' ? `บันทึกเข้างาน ${hm(d.in)} น. แล้ว${d.late ? ` (สาย ${d.late} นาที)` : ''}` : `บันทึกออกงาน ${hm(d.out)} น. แล้ว${d.early ? ` (ก่อนเวลา ${d.early} นาที)` : ''}${d.ot ? ` · ได้ OT ${d.ot} ครั้ง (${baht(d.ot_baht)})` : ''}${d.round2 ? ` · มา 2 รอบ +${baht(d.round2_baht)}` : ''}`);
+      const two = p2Of(d), r2 = two && two.in, tin = r2 ? two.in : d.in, tout = two && two.out ? two.out : d.out;
+      const lt = r2 ? two.late : two ? lateOf(d, 1) : d.late, er = two && two.out ? two.early : two ? earlyOf(d, 1) : d.early;
+      toast(q.kind === 'in' ? `บันทึกเข้างาน${r2 ? 'รอบ 2' : ''} ${hm(tin)} น. แล้ว${lt ? ` (สาย ${lt} นาที)` : ''}`
+        : `บันทึกออกงาน${two ? (two.out ? 'รอบ 2' : 'รอบ 1') : ''} ${hm(tout)} น. แล้ว${er ? ` (ก่อนเวลา ${er} นาที)` : ''}`);
     } catch (e) { sheetErr(e.message); }
   }),
 
