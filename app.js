@@ -199,7 +199,7 @@ function route() {
    the date always; the number when a new set of features goes live (2.5 → 2.6, a big change → 3.0).
    History (last commit of each): 1.0 825f2b6 · 1.1 27229e1 · 1.2 1903b49 · 1.3 64f808d · 2.0 b726fcd ·
    2.1 90a19dd · 2.2 25e46cb · 2.3 56a117c · 2.4 e99b266 · 2.5 84068e9 · 2.6 3bc5e05 · 2.7 มา 2 รอบ ถ่ายรูป 4 ครั้ง (2 ธ.ค. 2569). */
-const APP_VERSION = '2.7', APP_UPDATED = '2 ธ.ค. 2569';
+const APP_VERSION = '2.7', APP_UPDATED = '3 ธ.ค. 2569';
 const versionLine = () => `<p class="app-ver"><span>A&amp;J เช็คอิน เวอร์ชัน <b>${APP_VERSION}</b></span> · <span>อัปเดตล่าสุด ${APP_UPDATED}</span></p>`;
 const themeSwitch = () => `<div class="size-switch theme-switch" role="group" aria-label="สีหน้าจอ"><button type="button" data-act="theme" data-v="light" aria-pressed="${theme !== 'dark'}" aria-label="หน้าจอสว่าง" title="สว่าง">${svg('sun', 20)}</button><button type="button" data-act="theme" data-v="dark" aria-pressed="${theme === 'dark'}" aria-label="หน้าจอมืด" title="มืด">${svg('moon', 20)}</button></div>`;
 const sizeSwitch = () => `<div class="size-switch" role="group" aria-label="ขนาดตัวอักษร"><button type="button" data-act="size" data-s="md" aria-pressed="${size !== 'lg'}">ก</button><button type="button" class="lg" data-act="size" data-s="lg" aria-pressed="${size === 'lg'}">ก+</button></div>`;
@@ -1735,7 +1735,10 @@ VIEWS.adm_person = {
     const lateBox = `<h2 class="section-title">วันที่มาสาย</h2>
       ${lateRows ? `<div class="panel table-scroll"><table class="t compact"><thead><tr><th>วันที่</th><th>เข้ากะ</th><th>มาถึง</th><th class="r">สาย</th></tr></thead><tbody>${lateRows}</tbody>
         <tfoot><tr class="total"><td colspan="3">รวม ${s.late_n || 0} ครั้ง (ไม่นับที่อนุญาต)</td><td class="r">${latePill(s.late_m || 0)}</td></tr></tfoot></table></div>` : '<p class="panel empty">ไม่มาสายเลยในช่วงนี้</p>'}`;
-    const otBox = `<h2 class="section-title">OT และมา 2 รอบ</h2>
+    /* this person's OT terms (most people: 10 h then 40 baht; a few, like Mai, have their own) */
+    const base = s.ot_base_min, hrs = base ? (base % 60 ? `${Math.floor(base / 60)} ชม. ${base % 60} นาที` : `${base / 60} ชม.`) : '';
+    const otRule = base ? `<p class="note">เกณฑ์ OT ของ ${esc(p.nickname)}: ทำครบ ${hrs} เป็นกะปกติ · เกินไป 50 นาทีได้ OT ครั้งแรก จากนั้นทุก 1 ชม. ได้อีก 1 ครั้ง · <b>ครั้งละ ${fmtN(s.ot_rate)} บาท</b></p>` : '';
+    const otBox = `<h2 class="section-title">OT และมา 2 รอบ</h2>${otRule}
       ${otRows ? `<div class="panel table-scroll"><table class="t compact"><thead><tr><th>วันที่</th><th>เข้า–ออก</th><th>ชม.</th><th class="r">ได้</th></tr></thead><tbody>${otRows}</tbody>
         <tfoot><tr class="total"><td colspan="3">รวม OT ${s.ot_n || 0} ครั้ง · 2 รอบ ${s.r2_n || 0} วัน</td><td class="r num">${baht(s.extra_baht)}</td></tr></tfoot></table></div>` : '<p class="panel empty">ไม่มี OT ในช่วงนี้</p>'}`;
     return `<div class="stack"><button class="btn quiet" type="button" data-act="person-back" style="justify-self:start">‹ กลับ</button>
