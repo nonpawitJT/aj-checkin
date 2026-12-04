@@ -310,6 +310,26 @@ body.cam-on{overflow:hidden}
 .face-btns .btn{width:100%;min-height:44px;padding:6px 10px;font-size:.9rem;gap:6px}
 .face-preview{display:grid;place-items:center;margin:4px 0 8px}
 .face-preview img{width:min(240px,70vw);aspect-ratio:1;object-fit:cover;border-radius:18px;display:block}
+/* airport staff card */
+.card-panel{display:grid;gap:10px;padding:12px 14px}
+.card-row{display:flex;gap:14px;align-items:center}
+.card-row .item-main{display:grid;gap:4px;justify-items:start}
+.card-thumb{flex:none;width:64px;height:64px;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:var(--surface-2);padding:0;display:grid;place-items:center;color:var(--muted)}
+.card-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.card-preview img{width:100%;max-height:min(46vh,360px);object-fit:contain;border-radius:12px;background:var(--surface-2);display:block}
+.card-read{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--surface-2);border-radius:12px;padding:10px 12px;line-height:1.4}
+.card-read > span:not(.spin){flex:1 1 12rem}
+.card-read.ok{background:var(--ok-bg)} .card-read.ok svg{color:var(--ok);flex:none}
+.card-read.warn{background:var(--warn-bg)} .card-read.warn svg{color:var(--warn);flex:none}
+.card-read .btn{min-height:40px}
+.card-th{margin:-6px 0 0;color:var(--muted)}
+.card-th b{color:var(--ink)}
+.spin{flex:none;width:20px;height:20px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--brand);animation:spin .9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion: reduce){ .spin{animation-duration:2.4s} }
+.pe-card img{width:100%;max-height:220px;object-fit:contain;border-radius:12px;background:var(--surface-2);display:block}
+.card-sum{display:grid;gap:8px;padding:12px 14px}
+.card-sum .chips{display:flex;flex-wrap:wrap;gap:6px}
 /* shop panels side by side when there is room */
 .shop-grid{display:grid;gap:16px;align-items:start}
 /* test mode bar (developer only) */

@@ -199,8 +199,8 @@ function route() {
    the date always; the number when a new set of features goes live (2.5 → 2.6, a big change → 3.0).
    History (last commit of each): 1.0 825f2b6 · 1.1 27229e1 · 1.2 1903b49 · 1.3 64f808d · 2.0 b726fcd ·
    2.1 90a19dd · 2.2 25e46cb · 2.3 56a117c · 2.4 e99b266 · 2.5 84068e9 · 2.6 3bc5e05 · 2.7 bcf7fbf ·
-   2.8 ผู้จัดการ/หัวหน้าบันทึกการลาแทนพนักงานที่โทรแจ้ง (4 ธ.ค. 2569). */
-const APP_VERSION = '2.8', APP_UPDATED = '4 ธ.ค. 2569';
+   2.8 45f3449 · 2.9 รูปบัตรพนักงาน อ่านวันหมดอายุจากรูป (4 ธ.ค. 2569). */
+const APP_VERSION = '2.9', APP_UPDATED = '4 ธ.ค. 2569';
 const versionLine = () => `<p class="app-ver"><span>A&amp;J เช็คอิน เวอร์ชัน <b>${APP_VERSION}</b></span> · <span>อัปเดตล่าสุด ${APP_UPDATED}</span></p>`;
 const themeSwitch = () => `<div class="size-switch theme-switch" role="group" aria-label="สีหน้าจอ"><button type="button" data-act="theme" data-v="light" aria-pressed="${theme !== 'dark'}" aria-label="หน้าจอสว่าง" title="สว่าง">${svg('sun', 20)}</button><button type="button" data-act="theme" data-v="dark" aria-pressed="${theme === 'dark'}" aria-label="หน้าจอมืด" title="มืด">${svg('moon', 20)}</button></div>`;
 const sizeSwitch = () => `<div class="size-switch" role="group" aria-label="ขนาดตัวอักษร"><button type="button" data-act="size" data-s="md" aria-pressed="${size !== 'lg'}">ก</button><button type="button" class="lg" data-act="size" data-s="lg" aria-pressed="${size === 'lg'}">ก+</button></div>`;
@@ -405,12 +405,12 @@ pickAny.addEventListener('change', () => {
   photoCb = null;
   if (f && cb) cb(f);
 });
-function makePhoto(file, lines) {
+function makePhoto(file, lines, maxSide = 720) {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file), img = new Image();
     img.onload = () => {
       try {
-        const sc = Math.min(1, 720 / Math.max(img.naturalWidth, img.naturalHeight));
+        const sc = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
         const w = Math.round(img.naturalWidth * sc), h = Math.round(img.naturalHeight * sc);
         const cv = document.createElement('canvas');
         cv.width = w; cv.height = h;
@@ -436,6 +436,104 @@ function makePhoto(file, lines) {
     img.src = url;
   });
 }
+
+/* ---------------------------------------------------------------- airport staff card: read the expiry from the photo
+   Runs on the phone (Tesseract, loaded from the CDN only when someone adds a card), so the card never leaves the app
+   except as the saved photo. The person always confirms or corrects the date before it is saved.
+   Tested on the KBIA card: the red "EXP. 13/09/70" reads well from the green channel (red ink turns dark) with a
+   contrast stretch; a card photographed sideways needs the rotated passes and the block layout (psm 6). */
+const TESS = { url: 'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js', sri: 'sha384-r1ru3tcf6FhnCFR4B7pIFG+BhFF9LlFtz/P1y4pblWn3AGs9y3lBx5SKLNf4+rED', loading: null };
+function loadTesseract() {
+  if (window.Tesseract) return Promise.resolve(window.Tesseract);
+  if (!TESS.loading) {
+    TESS.loading = new Promise((resolve, reject) => {
+      const sc = document.createElement('script');
+      sc.src = TESS.url; sc.integrity = TESS.sri; sc.crossOrigin = 'anonymous'; sc.async = true;
+      sc.onload = () => (window.Tesseract ? resolve(window.Tesseract) : reject(new Error('load')));
+      sc.onerror = () => { TESS.loading = null; sc.remove(); reject(new Error('load')); };
+      document.head.appendChild(sc);
+    });
+  }
+  return TESS.loading;
+}
+/* Green channel of the photo, turned by ang degrees, long side L px, contrast stretched (2nd..98th percentile) */
+function cardCanvas(img, ang, L) {
+  const s = L / Math.max(img.naturalWidth, img.naturalHeight);
+  const w = Math.round(img.naturalWidth * s), h = Math.round(img.naturalHeight * s), turn = ang % 180 !== 0;
+  const c = document.createElement('canvas');
+  c.width = turn ? h : w; c.height = turn ? w : h;
+  const x = c.getContext('2d', { willReadFrequently: true });
+  x.translate(c.width / 2, c.height / 2); x.rotate((ang * Math.PI) / 180); x.drawImage(img, -w / 2, -h / 2, w, h);
+  x.setTransform(1, 0, 0, 1, 0, 0);
+  const d = x.getImageData(0, 0, c.width, c.height), p = d.data, hist = new Uint32Array(256), n = p.length / 4;
+  for (let i = 0; i < p.length; i += 4) hist[p[i + 1]]++;
+  let lo = 0, hi = 255, acc = 0;
+  for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc > n * 0.02) { lo = v; break; } }
+  acc = 0;
+  for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc > n * 0.02) { hi = v; break; } }
+  const k = 255 / Math.max(1, hi - lo);
+  for (let i = 0; i < p.length; i += 4) { const v = Math.max(0, Math.min(255, (p[i + 1] - lo) * k)); p[i] = v; p[i + 1] = v; p[i + 2] = v; }
+  x.putImageData(d, 0, 0);
+  return c;
+}
+/* A date written d/m/y on the card. Thai cards print a 2-digit Buddhist year (70 = 2570 = 2027); a plausible expiry
+   lies between 3 years ago and 12 years ahead. A date on the line with "EXP" wins. */
+function pickCardExpiry(text, today) {
+  const lo = addDays(today, -3 * 366), hi = addDays(today, 12 * 366), found = [];
+  String(text || '').split('\n').forEach((line) => {
+    for (const m of line.matchAll(/(\d{1,2})\s*[/.\-]\s*(\d{1,2})\s*[/.\-]\s*(\d{2,4})/g)) {
+      const d = +m[1], mo = +m[2];
+      let y = +m[3];
+      if (m[3].length === 2) y += 2500;
+      if (y >= 2400) y -= 543;
+      const dt = new Date(Date.UTC(y, mo - 1, d));
+      if (dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) continue;
+      const iso = dt.toISOString().slice(0, 10);
+      if (iso < lo || iso > hi) continue;
+      found.push({ iso, raw: m[0].replace(/\s+/g, ''), exp: /EXP|EXR|หมดอายุ/i.test(line) ? 1 : 0 });
+    }
+  });
+  found.sort((a, b) => b.exp - a.exp || (a.iso < b.iso ? 1 : -1));
+  return found[0] || null;
+}
+/* Upright first; then sideways and upside down. Stops at the first plausible date. cancelled() lets the sheet stop it. */
+async function readCardExpiry(img, cancelled) {
+  const T = await loadTesseract();
+  const worker = await T.createWorker('eng', 1, { logger: () => {} });
+  try {
+    for (const ang of [0, 90, 270, 180]) {
+      for (const psm of ['11', '6']) {
+        if (cancelled()) return null;
+        await worker.setParameters({ tessedit_pageseg_mode: psm });
+        const { data } = await worker.recognize(cardCanvas(img, ang, 1600));
+        const hit = pickCardExpiry(data.text, S.today);
+        if (hit) return hit;
+      }
+    }
+    return null;
+  } finally { worker.terminate().catch(() => {}); }
+}
+const cardDaysLeft = (exp) => Math.round((parseD(exp) - parseD(S.today)) / 86400000);
+/* expired / due within 60 days / fine, for chips and the heads' list */
+const CARD_SOON = 60;
+function cardStatus(p) {
+  if (!p.card_expiry) return { k: 'none', text: 'ยังไม่ส่งรูปบัตร', tone: '' };
+  const left = cardDaysLeft(p.card_expiry);
+  if (left < 0) return { k: 'expired', left, text: `บัตรหมดอายุแล้ว ${-left} วัน`, tone: 'bad' };
+  if (left === 0) return { k: 'soon', left, text: 'บัตรหมดอายุวันนี้', tone: 'bad' };
+  if (left <= CARD_SOON) return { k: 'soon', left, text: `บัตรหมดอายุอีก ${left} วัน`, tone: 'warn' };
+  return { k: 'ok', left, text: `อีก ${left} วัน`, tone: 'ok' };
+}
+/* Under the date field: the date in Thai and as the card prints it (13/09/70), so it is easy to compare */
+function cardThai(id = 'card-exp') {
+  const i = $(`#${id}`), out = $(id === 'pe-card' ? '#pe-card-th' : '#card-th');
+  if (!i || !out) return;
+  const v = i.value;
+  if (!v) { out.textContent = ''; return; }
+  const d = parseD(v);
+  out.innerHTML = `<b>${dFull(v)}</b> · บนบัตรเขียนว่า <b class="num">${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${String(d.getFullYear() + 543).slice(2)}</b>`;
+}
+const CARD_HOW = { auto: 'อ่านจากรูป พนักงานยืนยันแล้ว', edited: 'อ่านจากรูปแล้วพนักงานแก้', manual: 'พนักงานพิมพ์เอง', head: 'หัวหน้าแก้' };
 
 /* ---------------------------------------------------------------- Thai time from the server
    A phone's clock can be wrong or set by hand, so the photo stamp and the on-screen clock follow the server.
@@ -466,7 +564,7 @@ const stampTime = (ms) => `${dLong(thaiParts(ms).date)} · ${thaiHms(ms)} น.`;
    Work photos (punch, registration face, notice evidence) are taken only from a live camera preview inside
    the app. A file input lets some Android phones pick an old photo from the gallery even with capture="user",
    so there is no fallback to the phone's camera app or album. */
-const CAM = { stream: null, facing: 'user', resolve: null, tok: 0, tick: null };
+const CAM = { stream: null, facing: 'user', hd: false, resolve: null, tok: 0, tick: null };
 const camSupported = () => !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
 const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const isAndroid = () => /Android/i.test(navigator.userAgent);
@@ -478,6 +576,7 @@ function openCamera(title, opt = {}) {
   return new Promise((resolve) => {
     CAM.resolve = resolve;
     CAM.facing = opt.facing || 'user';
+    CAM.hd = !!opt.hd; /* the staff card: more pixels so the small printed date can be read */
     let el = $('#cam');
     if (!el) { el = document.createElement('div'); el.id = 'cam'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); document.body.appendChild(el); }
     el.innerHTML = `<div class="cam-top"><b>${esc(title)}</b><span>${esc(opt.hint || '')}</span><span class="cam-time">เวลาไทย <b class="num" id="cam-time">${thaiHms(serverNow())}</b> น.</span></div>
@@ -503,7 +602,8 @@ async function camStart() {
   const gum = (video) => navigator.mediaDevices.getUserMedia({ audio: false, video });
   let stream;
   try {
-    stream = await gum({ facingMode: CAM.facing, width: { ideal: 1280 }, height: { ideal: 1280 } });
+    const px = CAM.hd ? 1920 : 1280;
+    stream = await gum({ facingMode: CAM.facing, width: { ideal: px }, height: { ideal: px } });
   } catch (e) {
     // Some phones reject the size or facing request: try any camera before giving up
     if (e && (e.name === 'OverconstrainedError' || e.name === 'NotFoundError')) {
@@ -775,10 +875,20 @@ VIEWS.st_profile = {
         <span class="item-sub">${me.shop_code ? `ร้าน ${esc(me.shop_code)} · ` : ''}<span class="num">${esc(fmtPhone(me.phone))}</span></span></div></div>
       <div class="face-btns" role="group" aria-label="${me.face_photo ? 'เปลี่ยนรูปประจำตัว' : 'ใส่รูปประจำตัว'}"><button class="btn" type="button" data-act="my-face" data-src="cam">${svg('cam', 20)}ถ่ายรูปใหม่</button>
         <button class="btn" type="button" data-act="my-face" data-src="pick">${svg('image', 20)}รูปจากอัลบั้ม</button></div></section>`;
+    /* airport staff card: photo and expiry (heads check it); staff only */
+    const cs = cardStatus(me);
+    const card = me.role === 'admin' ? '' : `<section class="panel card-panel" aria-label="บัตรพนักงาน">
+      <div class="card-row">${me.card_photo ? `<button class="card-thumb" type="button" data-act="view-photo" data-src="${esc(me.card_photo)}" data-cap="บัตรพนักงาน"><img src="${esc(me.card_photo)}" alt="รูปบัตรพนักงาน"></button>`
+        : `<span class="card-thumb empty" aria-hidden="true">${svg('image', 28)}</span>`}
+        <div class="item-main"><b>บัตรพนักงาน</b>
+          ${me.card_expiry ? `<span class="item-sub">หมดอายุ <b>${dFull(me.card_expiry)}</b></span><span class="chip ${cs.tone}">${cs.text}</span>`
+            : '<span class="item-sub">ยังไม่ได้ส่งรูปบัตร ถ่ายรูปบัตรให้เห็นวันหมดอายุ หัวหน้าจะได้รู้ว่าต้องต่ออายุเมื่อไหร่</span>'}</div></div>
+      <div class="face-btns" role="group" aria-label="${me.card_photo ? 'เปลี่ยนรูปบัตรพนักงาน' : 'ส่งรูปบัตรพนักงาน'}"><button class="btn" type="button" data-act="card-add" data-src="cam">${svg('cam', 20)}${me.card_photo ? 'ถ่ายบัตรใหม่' : 'ถ่ายรูปบัตร'}</button>
+        <button class="btn" type="button" data-act="card-add" data-src="pick">${svg('image', 20)}รูปจากอัลบั้ม</button></div></section>`;
     const resign = me.role === 'admin' ? ''
       : me.resign ? `<section class="panel resign-panel" aria-label="ลาออก">${resignBox(me.resign, 'me')}${resignGain()}</section>`
         : `<section class="panel resign-panel" aria-label="ลาออก"><div class="resign-row"><span class="note">ลาออก ต้องแจ้งล่วงหน้า ${RESIGN_DAYS} วัน</span><button class="btn" type="button" data-act="resign-open">${svg('out', 20)}แจ้งลาออก</button></div></section>`;
-    return `<div class="stack"><h1 class="view-title">โปรไฟล์</h1>${meCard}
+    return `<div class="stack"><h1 class="view-title">โปรไฟล์</h1>${meCard}${card}
       <div class="leave-head"><div><h2 class="section-title">การลาของฉัน</h2><span class="k">ปีนี้ลาไปแล้ว <b>${lv.year_days || 0}</b> วัน</span></div>
         <button class="btn solid" type="button" data-act="leave-new">${svg('plus', 20)}ขอลา</button></div>
       ${items ? `<ul class="panel list">${items}</ul>` : '<p class="panel empty">ยังไม่เคยขอลา</p>'}
@@ -1850,7 +1960,7 @@ VIEWS.adm_people = {
     const pending = all.filter((p) => p.status === 'pending'), active = all.filter((p) => p.status === 'active'), inactive = all.filter((p) => p.status === 'inactive');
     const appSt = (p) => (p.linked ? `<span class="pst ok">${svg('tick', 18)}เปิดแอปแล้ว</span>` : `<span class="pst warn">${svg('alert', 18)}ยังไม่ได้เปิดแอป</span>`);
     const row = (p) => `<li><button class="item go" type="button" data-act="person-edit" data-id="${esc(p.id)}">${avatar(p)}<span class="item-main">
-      <span class="item-line"><span class="item-name">${esc(p.nickname)}</span>${p.role === 'admin' ? '<span class="tag">หัวหน้า</span>' : ''}${p.can_schedule ? '<span class="tag">ผู้จัดการ</span>' : ''}${p.is_test ? '<span class="tag test">ทดสอบ</span>' : ''}${p.is_demo ? '<span class="tag test">ตัวอย่าง</span>' : ''}${p.resign ? `<span class="tag warn">${svg('out', 14)}ทำงานถึง ${dDMon(p.resign.end)}</span>` : ''}</span>
+      <span class="item-line"><span class="item-name">${esc(p.nickname)}</span>${p.role === 'admin' ? '<span class="tag">หัวหน้า</span>' : ''}${p.can_schedule ? '<span class="tag">ผู้จัดการ</span>' : ''}${p.is_test ? '<span class="tag test">ทดสอบ</span>' : ''}${p.is_demo ? '<span class="tag test">ตัวอย่าง</span>' : ''}${p.resign ? `<span class="tag warn">${svg('out', 14)}ทำงานถึง ${dDMon(p.resign.end)}</span>` : ''}${(() => { const c = cardStatus(p); return p.role !== 'admin' && (c.k === 'expired' || c.k === 'soon') ? `<span class="tag ${c.tone}">${c.text}</span>` : ''; })()}</span>
       <span class="item-line">${appSt(p)}<span class="item-sub num">${esc(fmtPhone(p.phone))}</span></span></span><span class="go-mark" aria-hidden="true">›</span></button></li>`;
     /* new sign-ups: big photo, details, approve / reject side by side */
     const pend = pending.map((p) => `<section class="panel dcard" aria-label="รออนุมัติ ${esc(p.nickname)}"><div class="pend-top">${avatar(p, 'xl')}<div class="item-main">
@@ -1870,9 +1980,20 @@ VIEWS.adm_people = {
       return list.length ? `<section class="panel"><div class="shop-head">${shopGate(s.code)}<span class="note">${list.length} คน</span></div><ul class="list">${list.map(row).join('')}</ul></section>` : '';
     }).join('');
     const noShop = active.filter((p) => !p.shop_code);
+    /* airport staff cards: who is expired, due within 60 days, or hasn't sent a photo yet */
+    const staff = active.filter((p) => p.role !== 'admin' && (!p.is_test || S.dev));
+    const byCard = (k) => staff.filter((p) => cardStatus(p).k === k).sort((a, b) => String(a.card_expiry || '').localeCompare(String(b.card_expiry || '')));
+    const cExp = byCard('expired'), cSoon = byCard('soon'), cNone = byCard('none');
+    const cChip = (p) => `<button class="pchip" type="button" data-act="person-edit" data-id="${esc(p.id)}">${esc(p.nickname)}${p.card_expiry ? ` <small>${dDMon(p.card_expiry)}</small>` : ''}</button>`;
+    const cardSum = staff.length ? `<section class="panel card-sum" aria-label="บัตรพนักงาน"><div class="item-line"><b>บัตรพนักงาน</b><span class="note">ส่งรูปแล้ว ${staff.length - cNone.length} จาก ${staff.length} คน</span></div>
+      ${cExp.length ? `<div><span class="t-bad"><b>หมดอายุแล้ว ${cExp.length} คน</b></span><div class="chips">${cExp.map(cChip).join('')}</div></div>` : ''}
+      ${cSoon.length ? `<div><span class="t-warn"><b>หมดอายุภายใน ${CARD_SOON} วัน ${cSoon.length} คน</b></span><div class="chips">${cSoon.map(cChip).join('')}</div></div>` : ''}
+      ${cNone.length ? `<details><summary>ยังไม่ส่งรูปบัตร ${cNone.length} คน</summary><div class="chips">${cNone.map(cChip).join('')}</div></details>` : ''}
+      <span class="note">พนักงานส่งรูปบัตรเองที่หน้าโปรไฟล์ ระบบอ่านวันหมดอายุให้ แล้วพนักงานกดยืนยัน</span></section>` : '';
     return `<div class="stack"><div class="view-head"><h1 class="view-title">พนักงาน</h1><button class="btn solid" type="button" data-act="person-new">${svg('plus', 20)}เพิ่มพนักงาน</button></div>
       ${linkReq.length ? `<h2 class="sec-h">คำขอเชื่อม LINE ${countBadge(linkReq.length)}</h2><div class="shop-grid">${linkReq.map(linkCard).join('')}</div>` : ''}
       ${pend ? `<h2 class="sec-h">รออนุมัติ ${countBadge(pending.length)}</h2><div class="shop-grid">${pend}</div>` : ''}
+      ${cardSum}
       ${groups ? `<div class="shop-grid">${groups}</div>` : ''}
       ${noShop.length ? `<details class="panel fold"><summary><b>หัวหน้า / ไม่มีร้านประจำ (${noShop.length})</b></summary><ul class="list">${noShop.map(row).join('')}</ul></details>` : ''}
       ${inactive.length ? `<details class="panel fold"><summary><b>ปิดใช้งานแล้ว (${inactive.length})</b></summary><ul class="list">${inactive.map(row).join('')}</ul></details>` : ''}
@@ -1896,6 +2017,10 @@ function openPersonEdit(id) {
     <div class="grid2"><div class="field"><label for="pe-role">สิทธิ์</label><select id="pe-role"${isMe || (p && p.role === 'admin') ? ' disabled' : ''}><option value="staff">พนักงาน</option>${p && p.role === 'admin' ? '<option value="admin" selected>หัวหน้า</option>' : ''}</select></div>
       <div class="field"><label for="pe-status">สถานะ</label><select id="pe-status"${isMe || !p || (p && p.role === 'admin') ? ' disabled' : ''}><option value="active">ทำงานอยู่</option><option value="inactive"${p && p.status === 'inactive' ? ' selected' : ''}>ปิดใช้งาน (ลาออก)</option>${p && p.status === 'pending' ? '<option value="pending" selected>รออนุมัติ</option>' : ''}</select></div></div>
     <label class="check"><input type="checkbox" id="pe-sched"${p && p.can_schedule ? ' checked' : ''}> เป็นผู้จัดการ (จัดเวรได้ เช่น พี่ไหม)</label>
+    ${p && p.role !== 'admin' ? `<div class="field pe-card"><label for="pe-card">บัตรพนักงาน · วันหมดอายุ</label>
+      ${p.card_photo ? `<img src="${esc(p.card_photo)}" alt="รูปบัตรพนักงานของ ${esc(p.nickname)}">` : '<p class="note">ยังไม่ส่งรูปบัตร (พนักงานส่งเองที่หน้าโปรไฟล์)</p>'}
+      <input type="date" id="pe-card" value="${esc(p.card_expiry || '')}" min="${addDays(S.today, -1800)}" max="${addDays(S.today, 5400)}">
+      <p class="note" id="pe-card-th">${p.card_expiry ? `${dFull(p.card_expiry)} · ${cardStatus(p).text}` : ''}${p.card_how ? ` · ${CARD_HOW[p.card_how] || ''}${p.card_at ? ` ${esc(fmtStamp(p.card_at))}` : ''}` : ''}</p></div>` : ''}
     ${p ? `<p class="note">${p.linked ? `ผูก LINE แล้ว${p.line_name ? ` (${esc(p.line_name)})` : ''}` : 'ยังไม่ได้เปิดแอป ให้พนักงานเปิดแอปแล้วกรอกเบอร์นี้'}</p>` : '<p class="note">เพิ่มแล้วให้พนักงานเปิดแอปใน LINE แล้วกรอกเบอร์นี้ ระบบจะผูกให้เอง ไม่ต้องรออนุมัติ</p>'}
     ${p && p.has_pending ? `<div class="panel" style="padding:12px;margin-top:8px"><div class="item-line"><b class="t-warn">มีคำขอเชื่อม LINE นี้</b></div><p class="note" style="margin:6px 0">จาก: ${esc(p.pending_name || '-')}</p><div class="row-btns"><button class="btn good" type="button" data-act="link-approve" data-id="${esc(p.id)}">ยืนยันการเชื่อม</button><button class="btn danger" type="button" data-act="link-reject" data-id="${esc(p.id)}" data-confirm="แตะอีกครั้งเพื่อปฏิเสธ">ปฏิเสธ</button></div></div>` : ''}
     <p class="err" id="sheet-err" role="alert"></p>
@@ -1984,6 +2109,58 @@ const ACT = {
     const shot = await openCamera('ถ่ายรูปประจำตัว', { hint: 'หน้าตรง เห็นหน้าชัด ไม่ใส่หมวกหรือแว่นดำ' });
     if (shot) use(shot.blob);
   },
+  /* Staff card: take or pick the photo, read the expiry on the phone, the person confirms or types it, then save */
+  'card-add': async (el) => {
+    const pick = el.dataset.src === 'pick';
+    const use = async (f) => {
+      const tok = (S.cardTok = (S.cardTok || 0) + 1);
+      sheet('<p class="loading">กำลังเตรียมรูป…</p>');
+      let data, img;
+      try {
+        data = await makePhoto(f, [], 1280);
+        img = new Image(); img.src = URL.createObjectURL(f); await img.decode();
+      } catch (e) { closeSheet(); toast(pick ? 'เปิดรูปนี้ไม่ได้ ลองเลือกรูปอื่น' : 'ถ่ายรูปไม่สำเร็จ ลองถ่ายใหม่'); return; }
+      S.cardNew = { data, read: null };
+      sheet(`<h3>บัตรพนักงาน</h3><div class="card-preview"><img src="${data}" alt="รูปบัตรพนักงาน"></div>
+        <div class="card-read" id="card-read" role="status"><span class="spin" aria-hidden="true"></span><span>กำลังอ่านวันหมดอายุจากรูป… ครั้งแรกอาจใช้เวลาสักครู่</span>
+          <button class="btn quiet" type="button" data-act="card-skip">พิมพ์เอง</button></div>
+        <div class="field"><label for="card-exp">วันหมดอายุ (ดูที่ EXP. บนบัตร)</label><input type="date" id="card-exp" min="${addDays(S.today, -1800)}" max="${addDays(S.today, 5400)}"></div>
+        <p class="card-th" id="card-th" aria-live="polite"></p>
+        <p class="err" id="sheet-err" role="alert"></p>
+        <div class="sheet-actions"><button class="btn" type="button" data-act="card-add" data-src="${pick ? 'pick' : 'cam'}">${pick ? 'เลือกรูปอื่น' : 'ถ่ายใหม่'}</button><button class="btn solid" type="button" data-act="card-save">ยืนยัน วันที่ตรงกับบัตร</button></div>`);
+      const alive = () => S.cardTok === tok && !modal.hidden && $('#card-read');
+      let hit = null;
+      try { hit = await readCardExpiry(img, () => !alive()); } catch (e) { hit = null; }
+      URL.revokeObjectURL(img.src);
+      if (!alive()) return;
+      const box = $('#card-read'), inp = $('#card-exp');
+      if (hit && !inp.value) {
+        S.cardNew.read = hit; inp.value = hit.iso; cardThai();
+        box.className = 'card-read ok';
+        box.innerHTML = `${svg('tick', 20)}<span>อ่านจากรูปได้ <b>${esc(hit.raw)}</b> ดูให้ตรงกับบัตร ถ้าไม่ตรงแก้วันที่ได้เลย</span>`;
+      } else if (!inp.value) {
+        box.className = 'card-read warn';
+        box.innerHTML = `${svg('alert', 20)}<span>อ่านวันที่จากรูปไม่ได้ พิมพ์วันหมดอายุตามบัตร หรือถ่ายใหม่ให้บัตรตั้งตรง ชัด ไม่มีแสงสะท้อน</span>`;
+      } else box.hidden = true;
+    };
+    if (pick) return pickPhoto(use);
+    if (!modal.hidden) closeSheet();
+    const shot = await openCamera('ถ่ายรูปบัตรพนักงาน', { facing: 'environment', hd: true, hint: 'วางบัตรตั้งตรงให้เต็มกรอบ เห็นวันหมดอายุชัด ไม่มีแสงสะท้อน' });
+    if (shot) use(shot.blob);
+  },
+  'card-skip': () => { S.cardTok = (S.cardTok || 0) + 1; const b = $('#card-read'); if (b) b.hidden = true; const i = $('#card-exp'); if (i) i.focus(); },
+  'card-save': (el) => busy(el, async () => {
+    const exp = ($('#card-exp') || {}).value;
+    if (!S.cardNew) return;
+    if (!exp) return sheetErr('ใส่วันหมดอายุตามบัตรก่อน');
+    const read = S.cardNew.read;
+    try {
+      const r = await api('my_card', { card_photo: S.cardNew.data, expiry: exp, how: read ? (read.iso === exp ? 'auto' : 'edited') : 'manual' });
+      S.cardTok = (S.cardTok || 0) + 1;
+      S.me = r.person; S.cardNew = null;
+      closeSheet(); paint(); toast('บันทึกบัตรพนักงานแล้ว');
+    } catch (e) { sheetErr(e.message); }
+  }),
   'my-face-save': (el) => busy(el, async () => {
     if (!S.faceNew) return;
     try {
@@ -2342,7 +2519,12 @@ const ACT = {
     if (!data.nickname) return sheetErr('กรุณาใส่ชื่อเล่น');
     if (!/^0\d{9}$/.test(data.phone)) return sheetErr('เบอร์โทรต้องเป็นตัวเลข 10 หลัก ขึ้นต้นด้วย 0');
     if (data.role === 'staff' && !data.shop_code) return sheetErr('กรุณาเลือกร้านประจำ');
-    try { await api('adm_person_save', data); closeSheet(); toast(id ? 'บันทึกแล้ว' : `เพิ่ม ${data.nickname} แล้ว`); load(); } catch (e) { sheetErr(e.message); }
+    const card = $('#pe-card'), cardNew = card && card.value && p && card.value !== (p.card_expiry || '') ? card.value : '';
+    try {
+      await api('adm_person_save', data);
+      if (cardNew) await api('adm_card_fix', { id, expiry: cardNew });
+      closeSheet(); toast(id ? 'บันทึกแล้ว' : `เพิ่ม ${data.nickname} แล้ว`); load();
+    } catch (e) { sheetErr(e.message); }
   }),
   'link-approve': (el) => busy(el, async () => {
     try { await api('adm_link_approve', { id: el.dataset.id }); toast('ยืนยันการเชื่อม LINE แล้ว'); load(); } catch (e) { toast(e.message); }
@@ -2411,6 +2593,7 @@ document.addEventListener('change', (ev) => {
   if (id === 'hist-month') { S.histMonth = v; load(); }
   else if (id === 'lv-from' || id === 'lr-from') { const t = $(id === 'lv-from' ? '#lv-to' : '#lr-to'); if (t) { t.min = v; if (!t.value || t.value < v) t.value = v; } }
   else if (id === 'sum-period') { S.period = v; load(); }
+  else if (id === 'card-exp' || id === 'pe-card') cardThai(id);
   else if ((id === 'pg-from' || id === 'pg-to') && S.purge && v) {
     if (id === 'pg-from') { S.purge.from = v; if (S.purge.to < v) S.purge.to = v; } else S.purge.to = v < S.purge.from ? S.purge.from : v;
     purgeRefresh();

@@ -98,8 +98,9 @@ const UPLOADS: Record<string, { key: string; prefix: string }[]> = {
   register: [{ key: "face_photo", prefix: "face" }],
   adm_notice_add: [{ key: "photo", prefix: "notice" }],
   my_face: [{ key: "face_photo", prefix: "face" }],
+  my_card: [{ key: "card_photo", prefix: "card" }],
 };
-const PHOTO_KEYS = new Set(["photo", "face_photo", "in_photo", "out_photo"]);
+const PHOTO_KEYS = new Set(["photo", "face_photo", "in_photo", "out_photo", "card_photo"]);
 
 function decodeJpeg(s: string): Uint8Array | null {
   const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(s);
@@ -114,7 +115,8 @@ async function storePhotos(action: string, args: Record<string, unknown>) {
   for (const { key, prefix } of UPLOADS[action] ?? []) {
     const v = args[key];
     if (v == null || v === "") continue;
-    if (typeof v !== "string") throw new UserError("photo", "รูปไม่ถูกต้อง ลองถ่ายใหม่");
+    // Only a fresh image is accepted here: a stored path typed in by the client would point at someone else's photo
+    if (typeof v !== "string" || !v.startsWith("data:")) throw new UserError("photo", "รูปไม่ถูกต้อง ลองถ่ายใหม่");
     const bytes = decodeJpeg(v);
     if (!bytes || bytes.length > 2_000_000) throw new UserError("photo", "รูปไม่ถูกต้องหรือใหญ่เกินไป ลองถ่ายใหม่");
     const month = new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 7);
