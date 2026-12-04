@@ -802,12 +802,15 @@ function leaveItem(l, who) {
       ${who === 'adm' && l.status === 'pending' ? `<div class="item-sub">ขอเมื่อ ${dShort(String(l.created).slice(0, 10))} ${esc(String(l.created).slice(11, 16))} น.</div>` : ''}
       ${btns}</div></li>`;
 }
-/* Resignation notice (shop rule): last working day = notice day + 45 days; working until then gets the deposit back */
+/* Resignation notice (shop rule): last working day = notice day + 45 days. The deposit comes back only when all three are done:
+   worked until that day, returned the staff card, returned the shop key (heads' rule, 4 Dec 2569: many left without returning them) */
 const RESIGN_DAYS = 45;
 const resignLeft = (rs) => (rs.days_left > 0 ? `อีก ${rs.days_left} วัน` : rs.days_left === 0 ? 'วันนี้วันสุดท้าย' : '');
-const resignGain = () => `<div class="gain-box"><b>ทำงานครบถึงวันนั้น จะได้</b>
-    <span>${svg('tick', 20)}<span>เงินประกันคืนเท่าที่ส่งไว้<small class="gain-sub">ส่งเดือนละ 300 บาท ครบ 10 เดือน = 3,000 บาท</small></span></span>
-    <span>${svg('tick', 20)}เงินเดือนและ OT ตามปกติ</span></div>`;
+const RESIGN_RETURNS = ['คืนบัตรพนักงาน', 'คืนกุญแจร้าน (ถ้าถือกุญแจ)'];
+const resignGain = () => `<div class="gain-box"><b>ได้เงินประกันคืนเท่าที่ส่งไว้ เมื่อทำครบ 3 ข้อ</b>
+    <small class="gain-sub">ส่งเดือนละ 300 บาท ครบ 10 เดือน = 3,000 บาท</small>
+    <ol class="gain-steps"><li>ทำงานครบถึงวันสิ้นสภาพพนักงาน</li>${RESIGN_RETURNS.map((t) => `<li>${t}</li>`).join('')}</ol>
+    <span class="gain-pay">${svg('tick', 20)}เงินเดือนและ OT ได้ตามปกติ</span></div>`;
 function resignBox(rs, who) {
   const when = `แจ้งเมื่อ ${dLong(rs.notice)} ${esc(String(rs.created || '').slice(11, 16))} น.`;
   return `<div class="resign-box" role="status">${icCircle('out')}<div class="rb-t">
@@ -815,6 +818,7 @@ function resignBox(rs, who) {
       <span class="note">วันสิ้นสภาพพนักงาน</span><b class="rb-date">${dFull(rs.end)}</b>
       <span class="note">${[resignLeft(rs), when].filter(Boolean).join(' · ')}</span>
       ${who === 'adm' && rs.reason ? `<span class="note">เหตุผล: ${esc(rs.reason)}</span>` : ''}
+      ${who === 'adm' ? '<span class="note">ก่อนคืนเงินประกัน: เก็บบัตรพนักงานและกุญแจร้านคืนให้ครบ</span>' : ''}
       ${who === 'me' ? '<span class="note">เปลี่ยนใจ ติดต่อหัวหน้า</span>' : ''}</div></div>`;
 }
 function openResign() {
@@ -823,7 +827,7 @@ function openResign() {
     <div class="resign-date"><span>วันสิ้นสภาพพนักงาน</span><b>${dFull(end)}</b><span class="note">แจ้งวันนี้ ${dLong(S.today)} + ${RESIGN_DAYS} วัน</span></div>
     ${resignGain()}
     <ul class="resign-notes"><li>${svg('info', 20)}<span>จนถึงวันนั้นเข้ากะตามปกติ หลังจากนั้นระบบปิดบัญชีให้เอง</span></li>
-      <li>${svg('alert', 20)}<span>ถ้าออกก่อนวันนั้น <b class="t-warn">ไม่ได้เงินประกันคืน</b> · โทรแจ้งผู้จัดการ</span></li></ul>
+      <li>${svg('alert', 20)}<span>ถ้าออกก่อนวันนั้น หรือไม่คืนบัตร / กุญแจ <b class="t-warn">ไม่ได้เงินประกันคืน</b> · มีเหตุจำเป็นโทรแจ้งผู้จัดการ</span></li></ul>
     <div class="field"><label for="rs-reason">เหตุผล (ไม่บังคับ)</label><textarea id="rs-reason" maxlength="300" placeholder="เช่น ย้ายไปอยู่ต่างจังหวัด"></textarea></div>
     <p class="err" id="sheet-err" role="alert"></p>
     <div class="sheet-actions"><button class="btn" type="button" data-act="close">ยังไม่แจ้ง</button>
@@ -835,7 +839,8 @@ function resignCard(rs) {
       <div class="dc-who"><span class="dc-k t-warn">แจ้งลาออก</span><b>${esc(rs.nickname)}${rs.shop_code ? ` · ร้าน ${esc(rs.shop_code)}` : ''}</b></div></div>
     <div class="dc-body"><span class="note">วันสิ้นสภาพพนักงาน</span><span><b class="rb-date">${dFull(rs.end)}</b>${resignLeft(rs) ? ` · ${resignLeft(rs)}` : ''}</span>
       <span class="note">แจ้งเมื่อ ${dLong(rs.notice)} ${esc(String(rs.created || '').slice(11, 16))} น.${rs.reason ? ` · เหตุผล: ${esc(rs.reason)}` : ''}</span>
-      <span class="rb-ok">${svg('tick', 18)}แจ้งล่วงหน้า ${RESIGN_DAYS} วัน · คืนเงินประกันเท่าที่ส่งไว้</span></div>
+      <span class="rb-ok">${svg('tick', 18)}แจ้งล่วงหน้า ${RESIGN_DAYS} วันแล้ว</span>
+      <span class="note">คืนเงินประกันเมื่อทำครบถึงวันนั้น และคืนบัตรพนักงานกับกุญแจร้านแล้ว</span></div>
     <div class="dc-btns"><button class="btn solid" type="button" data-act="resign-decide" data-v="ack" data-id="${esc(rs.id)}">รับทราบ</button>
       <button class="btn" type="button" data-act="resign-decide" data-v="cancel" data-id="${esc(rs.id)}" data-confirm="แตะอีกครั้งเพื่อยกเลิกการลาออก">ยกเลิกการลาออก</button></div></section>`;
 }

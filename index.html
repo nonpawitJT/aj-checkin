@@ -690,6 +690,10 @@ details.fold > summary:focus-visible{outline:3px solid var(--action);outline-off
 .gain-box > span{display:flex;gap:8px;align-items:center}
 .gain-sub{display:block;font-size:.85rem;color:var(--muted);line-height:1.35}
 .gain-box svg{color:var(--ok);flex:none}
+.gain-steps{list-style:none;margin:6px 0 2px;padding:0;display:grid;gap:6px;counter-reset:gs}
+.gain-steps li{display:flex;gap:10px;align-items:center;counter-increment:gs;font-weight:600}
+.gain-steps li::before{content:counter(gs);flex:none;width:24px;height:24px;border-radius:50%;border:2px solid var(--ok);color:var(--ok);display:grid;place-items:center;font-size:.85rem;font-weight:700;line-height:1}
+.gain-box > .gain-pay{border-top:1px solid var(--line);margin-top:6px;padding-top:6px}
 .resign-date{background:var(--action-soft);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;line-height:1.35}
 .resign-date > span:first-child{font-size:.94rem;font-weight:700;color:var(--action)}
 .resign-date b{font-size:1.6rem;line-height:1.3}
@@ -697,6 +701,7 @@ details.fold > summary:focus-visible{outline:3px solid var(--action);outline-off
 .resign-notes li{display:flex;gap:8px;align-items:flex-start}
 .resign-notes svg{flex:none;margin-top:2px;color:var(--muted)}
 .resign-notes li:last-child svg{color:var(--warn)}
+.resign-notes b{white-space:nowrap}
 @media (min-width:1000px){
   #app.admin .todo-list,#app.admin .sbox-grid{max-width:760px;width:100%;margin-inline:auto}
   #app.admin .sbox-grid{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
