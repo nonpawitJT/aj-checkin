@@ -198,8 +198,9 @@ function route() {
 /* Version shown to heads only, at the foot of every back-office page. Bump on every deploy to main:
    the date always; the number when a new set of features goes live (2.5 → 2.6, a big change → 3.0).
    History (last commit of each): 1.0 825f2b6 · 1.1 27229e1 · 1.2 1903b49 · 1.3 64f808d · 2.0 b726fcd ·
-   2.1 90a19dd · 2.2 25e46cb · 2.3 56a117c · 2.4 e99b266 · 2.5 84068e9 · 2.6 3bc5e05 · 2.7 มา 2 รอบ ถ่ายรูป 4 ครั้ง (2 ธ.ค. 2569). */
-const APP_VERSION = '2.7', APP_UPDATED = '3 ธ.ค. 2569';
+   2.1 90a19dd · 2.2 25e46cb · 2.3 56a117c · 2.4 e99b266 · 2.5 84068e9 · 2.6 3bc5e05 · 2.7 bcf7fbf ·
+   2.8 ผู้จัดการ/หัวหน้าบันทึกการลาแทนพนักงานที่โทรแจ้ง (4 ธ.ค. 2569). */
+const APP_VERSION = '2.8', APP_UPDATED = '4 ธ.ค. 2569';
 const versionLine = () => `<p class="app-ver"><span>A&amp;J เช็คอิน เวอร์ชัน <b>${APP_VERSION}</b></span> · <span>อัปเดตล่าสุด ${APP_UPDATED}</span></p>`;
 const themeSwitch = () => `<div class="size-switch theme-switch" role="group" aria-label="สีหน้าจอ"><button type="button" data-act="theme" data-v="light" aria-pressed="${theme !== 'dark'}" aria-label="หน้าจอสว่าง" title="สว่าง">${svg('sun', 20)}</button><button type="button" data-act="theme" data-v="dark" aria-pressed="${theme === 'dark'}" aria-label="หน้าจอมืด" title="มืด">${svg('moon', 20)}</button></div>`;
 const sizeSwitch = () => `<div class="size-switch" role="group" aria-label="ขนาดตัวอักษร"><button type="button" data-act="size" data-s="md" aria-pressed="${size !== 'lg'}">ก</button><button type="button" class="lg" data-act="size" data-s="lg" aria-pressed="${size === 'lg'}">ก+</button></div>`;
@@ -796,7 +797,8 @@ function leaveItem(l, who) {
   return `<li class="ev" style="grid-template-columns:${who === 'adm' ? 'auto ' : ''}1fr">${who === 'adm' ? avatar(l) : ''}<div class="item-main">
       <div class="item-line">${who === 'adm' ? `<span class="item-name">${esc(l.nickname)}</span>${shopGate(l.shop_code)}` : ''}<b>${dRange(l.from, l.to)}</b><span class="note">${l.days} วัน</span><span class="chip ${st[1]}">${st[0]}</span></div>
       <div class="item-sub">เหตุผล: ${esc(l.reason)}</div>
-      ${l.status !== 'pending' && l.by ? `<div class="item-sub">${st[0]}โดย ${esc(l.by)}${l.note ? ` · ${esc(l.note)}` : ''}</div>` : ''}
+      ${l.status === 'approved' && l.rec_by ? `<div class="item-sub">${esc(l.rec_by)} บันทึกให้ (โทรแจ้ง ไม่ได้กดในแอป)</div>`
+        : l.status !== 'pending' && l.by ? `<div class="item-sub">${st[0]}โดย ${esc(l.by)}${l.note ? ` · ${esc(l.note)}` : ''}</div>` : ''}
       ${who === 'adm' && l.status === 'pending' ? `<div class="item-sub">ขอเมื่อ ${dShort(String(l.created).slice(0, 10))} ${esc(String(l.created).slice(11, 16))} น.</div>` : ''}
       ${btns}</div></li>`;
 }
@@ -855,6 +857,53 @@ function openLeaveForm() {
     <p class="note">หัวหน้าต้องอนุมัติก่อน การลาถึงจะมีผล</p>
     <p class="err" id="sheet-err" role="alert"></p>
     <div class="sheet-actions"><button class="btn" type="button" data-act="close">ยกเลิก</button><button class="btn solid" type="button" data-act="leave-save">ส่งคำขอลา</button></div>`);
+}
+/* A manager or head records leave for someone who called in instead of asking in the app: approved at once.
+   From the roster page (that day's date, the roster's people) or the heads' notices page (all active staff). */
+const LEAVE_QUICK = ['ป่วย', 'ธุระส่วนตัว', 'ฉุกเฉิน', 'กลับต่างจังหวัด'];
+async function openLeaveRecord() {
+  const onRoster = S.tab === 'roster' && S.roster;
+  let people;
+  if (onRoster) people = S.roster.people || [];
+  else {
+    sheet('<p class="loading">กำลังโหลด…</p>');
+    try { people = (await ensurePeople()).filter((p) => p.status === 'active' && p.role !== 'admin' && p.shop_code && (!p.is_test || S.dev)); }
+    catch (e) { sheet(`<p class="err">${esc(e.message)}</p><div class="sheet-actions"><button class="btn" type="button" data-act="close">ปิด</button></div>`); return; }
+  }
+  const head = S.me.role === 'admin';
+  const min = head ? addDays(S.today, -60) : S.today;
+  const day = onRoster && S.roster.date >= min ? S.roster.date : S.today;
+  const onLeave = new Map(((onRoster && S.roster.leaves) || []).map((l) => [l.person_id, l.status]));
+  const opt = (p) => `<option value="${esc(p.id)}"${onLeave.has(p.id) ? ' disabled' : ''}>${esc(p.nickname)}${onLeave.get(p.id) === 'pending' ? ' (ขอลาในแอปแล้ว รออนุมัติ)' : onLeave.has(p.id) ? ' (ลาวันนั้นแล้ว)' : ''}</option>`;
+  const groups = S.shops.map((s) => { const list = people.filter((p) => p.shop_code === s.code); return list.length ? `<optgroup label="ร้าน ${esc(s.code)}">${list.map(opt).join('')}</optgroup>` : ''; }).join('')
+    + (people.some((p) => !p.shop_code) ? `<optgroup label="ไม่มีร้านประจำ">${people.filter((p) => !p.shop_code).map(opt).join('')}</optgroup>` : '');
+  sheet(`<h3>บันทึกการลาแทนพนักงาน</h3>
+    <p class="note">ใช้เมื่อพนักงานโทรแจ้งลา ไม่ได้กดในแอป · บันทึกแล้วถือว่าอนุมัติทันที พนักงานเห็นในแอปของตัวเอง</p>
+    <div class="field"><label for="lr-person">ชื่อ</label><select id="lr-person"><option value="">เลือกพนักงาน</option>${groups}</select></div>
+    <div class="grid2"><div class="field"><label for="lr-from">ตั้งแต่วันที่</label><input type="date" id="lr-from" min="${min}" value="${day}"></div>
+      <div class="field"><label for="lr-to">ถึงวันที่</label><input type="date" id="lr-to" min="${day}" value="${day}"></div></div>
+    <div class="field"><label for="lr-reason">เหตุผล</label>
+      <div class="choice wide" id="lr-quick">${LEAVE_QUICK.map((q) => `<button type="button" data-act="lr-quick" data-v="${esc(q)}" aria-pressed="false">${esc(q)}</button>`).join('')}</div>
+      <textarea id="lr-reason" maxlength="300" placeholder="เช่น ไข้ขึ้น โทรแจ้งตอน 7 โมง"></textarea></div>
+    ${head ? '' : '<p class="note">ลงวันที่ผ่านมาแล้วไม่ได้ ถ้าต้องบันทึกย้อนหลังให้หัวหน้าทำ</p>'}
+    <p class="err" id="sheet-err" role="alert"></p>
+    <div class="sheet-actions"><button class="btn" type="button" data-act="close">ยกเลิก</button><button class="btn solid" type="button" data-act="lr-save">บันทึกการลา</button></div>`);
+}
+/* One leave on the roster's "ลา" row: details, and undo for the head or the manager who recorded it */
+function openLeaveInfo(l) {
+  const head = S.me.role === 'admin';
+  const canUndo = l.status === 'approved' && (head || (l.rec_by_id === S.me.id && l.from >= S.today));
+  const who = l.status === 'pending'
+    ? `ขอในแอปเมื่อ ${dShort(String(l.created).slice(0, 10))} ${esc(String(l.created).slice(11, 16))} น. · ${head ? 'ยังไม่ได้อนุมัติ' : 'รอหัวหน้าอนุมัติ'}`
+    : l.rec_by ? `${esc(l.rec_by)} บันทึกให้ (โทรแจ้ง) ${esc(fmtStamp(l.decided))}` : `ขอในแอป · อนุมัติโดย ${esc(l.by || '-')}`;
+  const st = LEAVE_ST[l.status] || ['', ''];
+  sheet(`<h3>${esc(l.nickname)} ลา</h3>
+    <div class="resign-date"><span>วันที่ลา <span class="chip ${st[1]}">${st[0]}</span></span><b>${dRange(l.from, l.to)}</b><span class="note">${l.days} วัน${l.shop_code ? ` · ร้าน ${esc(l.shop_code)}` : ''}</span></div>
+    <p>เหตุผล: ${esc(l.reason)}</p><p class="note">${who}</p>
+    <p class="err" id="sheet-err" role="alert"></p>
+    <div class="sheet-actions">${canUndo ? `<button class="btn danger" type="button" data-act="lr-undo" data-id="${esc(l.id)}" data-confirm="แตะอีกครั้งเพื่อยกเลิกการลา">ยกเลิกการลานี้</button>` : ''}<span class="spacer"></span>
+      ${head && l.status === 'pending' ? `<button class="btn danger" type="button" data-act="leave-decide" data-v="rejected" data-id="${esc(l.id)}" data-confirm="แตะอีกครั้งเพื่อไม่อนุมัติ">ไม่อนุมัติ</button>
+        <button class="btn good" type="button" data-act="leave-decide" data-v="approved" data-id="${esc(l.id)}">อนุมัติ</button>` : '<button class="btn" type="button" data-act="close">ปิด</button>'}</div>`);
 }
 VIEWS.st_history = {
   async load() {
@@ -1163,6 +1212,11 @@ function rosterHTML() {
   const head = `<div class="view-head"><div><h1 class="view-title">จัดเวร</h1>
       <p class="note">${admin ? 'ตรวจตารางแล้วกดอนุมัติ พนักงานจะเห็นกะทันที' : 'จัดตารางของวันรุ่งขึ้น แล้วกดส่งให้หัวหน้าตรวจ'}</p></div>
       <button class="btn" type="button" data-act="go-week">${svg('cal', 20)}ดูทั้งสัปดาห์</button></div>`;
+  /* leave that day: approved (asked in the app, or recorded by a manager / head after a call) and still waiting for a head */
+  const leaves = r.leaves || [];
+  const lvIds = new Set(leaves.filter((l) => l.status === 'approved').map((l) => l.person_id));
+  const leaveRow = `<div class="tl-off tl-leave"><b>ลา</b><div class="chips">${leaves.map((l) => `<button class="pchip${l.status === 'pending' ? ' wait' : ''}" type="button" data-act="lv-rec-open" data-id="${esc(l.id)}">${esc(l.nickname)}${l.status === 'pending' ? ' <small>รออนุมัติ</small>' : ''}</button>`).join('') || '<span class="note">ไม่มี</span>'}
+      ${readOnly ? '' : '<button class="pchip add" type="button" data-act="lv-rec-new">+ บันทึกการลา</button>'}</div></div>`;
   const src = r.sources || {};
   if (!items.length && !ro) {
     const start = readOnly ? '<p class="panel empty">ไม่มีตารางของวันนี้</p>'
@@ -1171,7 +1225,7 @@ function rosterHTML() {
         ${!src.yesterday && src.latest ? `<button class="btn solid" type="button" data-act="ros-init" data-src="latest">คัดลอกจาก ${dShort(src.latest)}</button>` : ''}
         ${src.lastweek ? '<button class="btn" type="button" data-act="ros-init" data-src="lastweek">คัดลอกจากวันเดียวกันสัปดาห์ก่อน</button>' : ''}
         <button class="btn" type="button" data-act="ros-init" data-src="empty">เริ่มตารางว่าง</button></div></section>`;
-    return `<div class="stack">${head}${dateBar}${start}</div>`;
+    return `<div class="stack">${head}${dateBar}${start}${leaves.length || !readOnly ? `<section class="panel tl">${leaveRow}</section>` : ''}</div>`;
   }
 
   const lo = axisFrom(items);
@@ -1226,6 +1280,10 @@ function rosterHTML() {
   const off = items.filter((i) => i.off);
   const offRow = `<div class="tl-off"><b>หยุด</b><div class="chips">${off.map((i) => `<button class="pchip" type="button" data-act="ros-edit" data-id="${esc(i.id)}"${readOnly ? ' disabled' : ''}>${esc(i.name)}</button>`).join('') || '<span class="note">ไม่มี</span>'}
       ${readOnly ? '' : '<button class="pchip add" type="button" data-act="ros-add" data-off="1">+ เพิ่มคนหยุด</button>'}</div></div>`;
+  /* someone on leave still has a working bar: the shop will be short */
+  const clash = items.filter((i) => !i.off && i.person_id && lvIds.has(i.person_id));
+  const clashHTML = clash.length ? `<div class="todo-list">${clash.map((i) => todoRow({ cls: 'warn', icon: 'cal', tone: 'warn', attrs: readOnly ? '' : `data-act="ros-edit" data-id="${esc(i.id)}"`,
+    title: `${esc(i.name)} ลา${dayWord(date, r.today) || 'วันนั้น'} แต่ยังอยู่ในตาราง ร้าน ${esc(i.shop_code || '')}`, sub: readOnly ? '' : 'แตะเพื่อลบออก หรือเปลี่ยนเป็นหยุด แล้วหาคนแทน' })).join('')}</div>` : '';
   /* one row per empty stretch (tap = add a person for that stretch); past 3, the rest are summed up */
   const gapRow = ({ code, g }) => todoRow({ cls: 'bad', icon: 'alert', attrs: readOnly ? '' : gapAttrs(code, g),
     title: `ร้าน ${esc(code)} ไม่มีคน ${gapText(g)}`, sub: readOnly ? '' : 'แตะเพื่อเพิ่มคนช่วงนี้' });
@@ -1239,7 +1297,7 @@ function rosterHTML() {
     ? `<button class="ros-notes" type="button" data-act="ros-notes-edit"${readOnly ? ' disabled' : ''}>${svg('flag')}<span>${esc(ro.notes).replace(/\n/g, '<br>')}</span>${readOnly ? '' : '<em>แก้</em>'}</button>`
     : readOnly ? '' : '<button class="ros-notes empty" type="button" data-act="ros-notes-edit">+ เพิ่มประกาศ / ไฟลท์ของวันนี้</button>';
   const inRoster = new Set(items.filter((i) => i.person_id).map((i) => i.person_id));
-  const missing = (r.people || []).filter((p) => !inRoster.has(p.id));
+  const missing = (r.people || []).filter((p) => !inRoster.has(p.id) && !lvIds.has(p.id)); /* on leave = not missing */
   const missingHTML = missing.length && !readOnly ? `<section class="ros-missing"><b>ยังไม่ลงตาราง</b> <span class="note">แตะชื่อเพื่อใส่</span>
     <div class="chips">${missing.map((p) => `<button class="pchip" type="button" data-act="ros-add" data-pid="${esc(p.id)}" data-shop="${esc(p.shop_code || '')}">${esc(p.nickname)}${p.shop_code ? ` <small>${esc(p.shop_code)}</small>` : ''}</button>`).join('')}</div></section>` : '';
   const emptyHint = !items.length && !readOnly && (src.yesterday || src.lastweek || src.latest) ? `<div class="row-btns">${src.yesterday ? '<button class="btn" type="button" data-act="ros-init" data-src="yesterday">คัดลอกจากเมื่อวานแทน</button>' : src.latest ? `<button class="btn" type="button" data-act="ros-init" data-src="latest">คัดลอกจาก ${dShort(src.latest)} แทน</button>` : ''}${src.lastweek ? '<button class="btn" type="button" data-act="ros-init" data-src="lastweek">คัดลอกจากสัปดาห์ก่อนแทน</button>' : ''}</div>` : '';
@@ -1258,8 +1316,8 @@ function rosterHTML() {
       <div class="ros-main">${main}</div></div>` : '';
   const adminHint = admin && !S.shops.some((s) => s.open) ? '<p class="note">ตั้งเวลาเปิด–ปิดของแต่ละร้านได้ โดยแตะ "ตั้งเวลาเปิดร้าน" ข้างชื่อร้าน ระบบจะบอกช่วงที่ร้านเปิดแต่ไม่มีคน</p>' : '';
 
-  return `<div class="stack ros">${head}${dateBar}${banner}${notes}${emptyHint}
-    <section class="panel tl">${axisHTML(lo, 'tl-axis')}${rows}${offRow}</section>
+  return `<div class="stack ros">${head}${dateBar}${clashHTML}${banner}${notes}${emptyHint}
+    <section class="panel tl">${axisHTML(lo, 'tl-axis')}${rows}${offRow}${leaveRow}</section>
     ${legend}${adminHint}${missingHTML}
     ${readOnly ? '' : '<button class="btn wide dashed" type="button" data-act="ros-add">+ เพิ่มคนในตาราง</button>'}
     ${bar}</div>`;
@@ -1355,6 +1413,8 @@ function rosterText() {
   const lines = [`ตารางงาน ${thaiDay(r.date)}`];
   const off = items.filter((i) => i.off).map((i) => i.name);
   if (off.length) lines.push(`หยุด: ${off.join(', ')}`);
+  const lv = (r.leaves || []).filter((l) => l.status === 'approved').map((l) => l.nickname);
+  if (lv.length) lines.push(`ลา: ${lv.join(', ')}`);
   if (ro && ro.notes) lines.push('', ro.notes);
   S.shops.forEach((s) => {
     const list = segments(items).filter((i) => i.shop_code === s.code).sort(byStart);
@@ -1385,7 +1445,9 @@ async function rosterImage() {
     return out;
   };
   const off = items.filter((i) => i.off).map((i) => i.name);
-  const offLines = off.length ? wrap(`หยุด: ${off.join(', ')}`, F(700, 32), W - P * 2) : [];
+  const lv = (r.leaves || []).filter((l) => l.status === 'approved').map((l) => l.nickname);
+  const offText = [off.length ? `หยุด: ${off.join(', ')}` : '', lv.length ? `ลา: ${lv.join(', ')}` : ''].filter(Boolean).join('\n');
+  const offLines = offText ? wrap(offText, F(700, 32), W - P * 2) : [];
   const noteLines = ro.notes ? wrap(ro.notes, F(400, 30), W - P * 2 - 40) : [];
   const blocks = S.shops.map((s) => ({ code: s.code, list: segments(items).filter((i) => i.shop_code === s.code).sort(byStart) })).filter((b) => b.list.length);
   blocks.forEach((b) => { b.h = 74 + b.list.length * 50 + 14; });
@@ -1567,6 +1629,7 @@ VIEWS.adm_notices = {
       <div class="view-head"><h1 class="view-title">บันทึก</h1>
         <button class="btn solid" type="button" data-act="notice-new">${svg('plus', 20)}บันทึกความผิด</button></div>
       ${decide}
+      ${todoRow({ icon: 'cal', attrs: 'data-act="lv-rec-new"', title: 'บันทึกการลาแทนพนักงาน', sub: 'พนักงานโทรแจ้งลา ไม่ได้กดในแอป · อนุมัติทันที' })}
       ${lvRecent ? `<details class="panel fold"><summary><b>การลาที่ตอบแล้ว (${lv.recent.length})</b><span class="note">60 วันล่าสุดและที่จะถึง</span></summary><ul class="list">${lvRecent}</ul></details>` : ''}
       <h2 class="sec-h">ความผิด${S.noticeMonth === months[0] ? 'เดือนนี้' : 'รายเดือน'}</h2>
       ${monthNav}
@@ -1999,7 +2062,40 @@ const ACT = {
   }),
   'leave-decide': (el) => busy(el, async () => {
     const v = el.dataset.v;
-    try { await api('adm_leave_decide', { id: el.dataset.id, decision: v }); toast(v === 'approved' ? 'อนุมัติการลาแล้ว' : v === 'rejected' ? 'ไม่อนุมัติแล้ว' : 'ยกเลิกการลาแล้ว'); load(); } catch (e) { toast(e.message); }
+    try { await api('adm_leave_decide', { id: el.dataset.id, decision: v }); if (!modal.hidden) closeSheet(); toast(v === 'approved' ? 'อนุมัติการลาแล้ว' : v === 'rejected' ? 'ไม่อนุมัติแล้ว' : 'ยกเลิกการลาแล้ว'); load(); } catch (e) { toast(e.message); }
+  }),
+  'lv-rec-new': () => openLeaveRecord(),
+  'lv-rec-open': (el) => { const l = ((S.roster && S.roster.leaves) || []).find((x) => x.id === el.dataset.id); if (l) openLeaveInfo(l); },
+  'lr-quick': (el) => {
+    const t = $('#lr-reason'), v = el.dataset.v;
+    /* a tap fills the reason; tapping another quick reason swaps it, typed text is kept and the reason added in front */
+    const cur = t.value.trim(), prevQuick = LEAVE_QUICK.find((q) => cur === q || cur.startsWith(`${q} · `));
+    t.value = prevQuick ? cur.replace(prevQuick, v) : cur ? `${v} · ${cur}` : v;
+    document.querySelectorAll('#lr-quick button').forEach((b) => b.setAttribute('aria-pressed', String(b === el)));
+  },
+  'lr-save': (el) => busy(el, async () => {
+    const pid = $('#lr-person').value, from = $('#lr-from').value, to = $('#lr-to').value || from, reason = $('#lr-reason').value.trim();
+    if (!pid) return sheetErr('เลือกพนักงานก่อน');
+    if (!from) return sheetErr('เลือกวันที่ลา');
+    if (to < from) return sheetErr('วันสุดท้ายต้องไม่ก่อนวันแรก');
+    if (!reason) return sheetErr('ใส่เหตุผลที่ลา (แตะปุ่มด้านบนได้)');
+    const onRoster = S.tab === 'roster' && S.roster;
+    const name = ($('#lr-person').selectedOptions[0] || {}).textContent || '';
+    try {
+      const r = await api('leave_record', { person_id: pid, from, to, reason, date: onRoster ? S.roster.date : '' });
+      closeSheet();
+      if (onRoster) { S.roster.leaves = r.leaves || []; paint(); } else load();
+      toast(`บันทึกการลาของ ${name} แล้ว`);
+    } catch (e) { sheetErr(e.message); }
+  }),
+  'lr-undo': (el) => busy(el, async () => {
+    const onRoster = S.tab === 'roster' && S.roster;
+    try {
+      const r = await api('leave_record_cancel', { id: el.dataset.id, date: onRoster ? S.roster.date : '' });
+      closeSheet();
+      if (onRoster) { S.roster.leaves = r.leaves || []; paint(); } else load();
+      toast('ยกเลิกการลาแล้ว');
+    } catch (e) { sheetErr(e.message); }
   }),
   'forgot-out': (el) => busy(el, async () => {
     try { const r = await api('adm_forgot_out', { person_id: el.dataset.id, date: el.dataset.date }); closeSheet(); toast(`ปิดวันที่ ${hm(r.out)} น. แล้ว · ไม่คิด OT`); load(); } catch (e) { sheetErr(e.message); }
@@ -2308,7 +2404,7 @@ document.addEventListener('submit', async (ev) => {
 document.addEventListener('change', (ev) => {
   const id = ev.target.id, v = ev.target.value;
   if (id === 'hist-month') { S.histMonth = v; load(); }
-  else if (id === 'lv-from') { const t = $('#lv-to'); if (t) { t.min = v; if (!t.value || t.value < v) t.value = v; } }
+  else if (id === 'lv-from' || id === 'lr-from') { const t = $(id === 'lv-from' ? '#lv-to' : '#lr-to'); if (t) { t.min = v; if (!t.value || t.value < v) t.value = v; } }
   else if (id === 'sum-period') { S.period = v; load(); }
   else if ((id === 'pg-from' || id === 'pg-to') && S.purge && v) {
     if (id === 'pg-from') { S.purge.from = v; if (S.purge.to < v) S.purge.to = v; } else S.purge.to = v < S.purge.from ? S.purge.from : v;
